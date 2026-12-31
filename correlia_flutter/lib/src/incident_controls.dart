@@ -367,6 +367,8 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
       controller: menu.controller,
       childFocusNode: menu.trigger,
       crossAxisUnconstrained: false,
+      // The shadow lies outside the menu.
+      clipBehavior: Clip.none,
       alignmentOffset: atEnd && !folded
           ? Offset(1 - widest, 3)
           : const Offset(-1, 3),
@@ -381,13 +383,12 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
         padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
         backgroundColor: WidgetStatePropertyAll(colors.surface),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(20),
-        shadowColor: WidgetStatePropertyAll(
-          colors.dark ? Colors.black : const Color(0x99082228),
-        ),
+        elevation: const WidgetStatePropertyAll(0),
         side: WidgetStatePropertyAll(BorderSide(color: colors.line)),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          _MenuShape(
+            colors.dark ? const Color(0x8c000000) : const Color(0x33082228),
+          ),
         ),
         visualDensity: VisualDensity.standard,
       ),
@@ -684,4 +685,36 @@ final class _Spoken extends StatelessWidget {
   Widget build(BuildContext context) => MergeSemantics(
     child: Semantics(expanded: open, label: label, child: child),
   );
+}
+
+/// The outline of an open menu with the drawn shadow over it, which is darker
+/// than an elevation can be.
+class _MenuShape extends RoundedRectangleBorder {
+  const _MenuShape(this.shadow, {super.side})
+    : super(borderRadius: const BorderRadius.all(Radius.circular(9)));
+
+  final Color shadow;
+
+  @override
+  _MenuShape copyWith({BorderSide? side, BorderRadiusGeometry? borderRadius}) =>
+      _MenuShape(shadow, side: side ?? this.side);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    super.paint(canvas, rect, textDirection: textDirection);
+    final menu = getInnerPath(rect, textDirection: textDirection);
+    canvas
+      ..save()
+      ..clipPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(rect.inflate(60))
+          ..addPath(menu, Offset.zero),
+      )
+      ..drawPath(
+        menu.shift(const Offset(0, 10)),
+        BoxShadow(color: shadow, blurRadius: 30).toPaint(),
+      )
+      ..restore();
+  }
 }

@@ -1,6 +1,6 @@
 # Browser checks
 
-Run on 2026-12-31 with Playwright 1.66.1, headless, against a production image built from this branch after the first pre-ship round. Each run used its own random project, made-up people and made-up secrets.
+Run on 2026-12-31 with Playwright 1.66.1, headless, against a production image built from this branch after the second pre-ship round. Each run used its own random project, made-up people and made-up secrets.
 
 ## Sign-in flow
 

@@ -478,10 +478,8 @@ async function keepsChoices(person) {
   const { page } = person;
   const at = route => page.waitForURL(consoleUrl + route);
   const choice = name => page.getByRole('button', { name, exact: true });
-  const focused = name => choice(name).evaluate(element => new Promise(done => {
-    const look = () => element.contains(document.activeElement) ? done() : requestAnimationFrame(look);
-    look();
-  }));
+  const focused = async name =>
+    page.waitForFunction(element => element.contains(document.activeElement), await choice(name).elementHandle());
   const failed = () => page.getByRole('heading', { name: 'This link does not work', exact: true }).waitFor();
   const steps = () => page.evaluate(() => history.length);
   const press = key => page.keyboard.press(key);
