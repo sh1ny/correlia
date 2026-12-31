@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Baseline `e5eaecf0`, after PRs #204 and #206. Scope is in proposal.md. S = `correlia_server/lib/src`, F = `correlia_flutter/lib`, I = `S/console/incident_console_reader.dart`, C = `F/src/incident_feed_controller.dart`, L = `F/src/incident_list_page.dart`, U = `F/src/incident_controls.dart`. The coordinator runs the independent Opus 5.6 review, at most two rounds. This is a draft for review, not a verdict or authorization to build.
+Baseline `e5eaecf0`, after PRs #204 and #206. Scope is in proposal.md. S = `correlia_server/lib/src`, F = `correlia_flutter/lib`, I = `S/console/incident_console_reader.dart`, C = `F/src/incident_feed_controller.dart`, L = `F/src/incident_list_page.dart`, U = `F/src/incident_controls.dart`. The coordinator's independent Opus 5.6 review of `7cedb78b` returned APPROVE_WITH_CHANGES in round one, with no blocker. These revisions apply its six cuts and the designer's corrections. The coordinator owns the review record and any second round. The owner has not approved the link contract, new pictures or build.
 
 - `S/endpoints/incident_console_endpoint.dart:21-57` and `S/console/incident_read_budget.dart:6-52` already admit and bound both calls. I:179-290 has **two** paths. Only text uses `_search` (I:400-454). Without text, separate statements count and rank. Both project the union of selected and changed IDs and read configuration once (I:291-395).
 - `S/people/team_access.dart:31-41,134-151` decides access by a single nullable team and stamps rights, not names. `correlia_server/schema/0027_team_access.sql:16` references the permanent team key. `S/people/teams.dart:23-48,120-142` permits duplicate names and No team. I:309-339,482-506 supplies rule ID and owner, not the assigned team. `F/src/incident_widgets.dart:572-605,898-916` already distinguishes missing and removed owners.
@@ -42,7 +42,7 @@ Baseline `e5eaecf0`, after PRs #204 and #206. Scope is in proposal.md. S = `corr
 
 ### D3: Reuse the list's current and placed copies
 
-- **Choice:** Track the placed identity beside the existing section. Recompute pending moves against the newest accepted answer.
+- **Choice:** Store section and group together as `(open, key)`. Recompute pending moves against the newest accepted answer.
 - **Rejected:** Replaying changes misses empty ledger pages and a move that reverses. A nested list loses the current row anchor and focus model.
 - **Reversal cost:** low.
 - **Important:** no, internal representation.
@@ -74,7 +74,7 @@ None about current behavior. The cost estimates below are not measurements. Task
 ## Carried constraints
 
 - **C1:** Grouping cannot change membership at the cut. Kind: invariant. Destination: spec: specs/incident-list-query/spec.md → Requirement: Group the selected open rows without changing the cut
-- **C2:** A grouped answer proves support even if it is empty. Kind: invariant. Destination: spec: specs/change-feed/spec.md → Requirement: Return grouping facts only for the readable open window
+- **C2:** A grouped answer proves support even if it is empty. Kind: invariant. Destination: spec: specs/change-feed/spec.md → Requirement: Count readable open groups and label returned teams
 - **C3:** Held membership is not the basis for omission counts. Kind: invariant. Destination: spec: specs/operator-console/spec.md → Requirement: Explain the group and the omissions
 
 ## Selection, wire and upgrades
@@ -85,20 +85,21 @@ Extend I in place. Select the expression only by exhaustive enum, never user SQL
 
 1. Without text, add `count(*) OVER (PARTITION BY identity)` to the scoped open selection only. Join person there only for By owner. Keep its explicit rank and numeric tie after counting. No placement history scan for grouping. Skip when no opens match.
 2. With text, carry only the needed identity through readable, candidates and matches. Reuse the candidates owner join. Count in `first` over open matches before its limit, not in candidates or after summary joins that can multiply rows. Keep `row_number` and final place order independent. Align `last` with a null count and allow the totals-only null ID. [PostgreSQL window aggregates](https://www.postgresql.org/docs/current/functions-window.html) without window order give the full partition, not a running count. No second summary scan. Keep ungrouped SQL free of extra partitions and joins.
-3. On team reads only, use the existing final projection to resolve `team.key = i.team_id` and `team.name` for selected opens. Constrain the join to open window IDs, not all changed IDs. Build ordinary `current` views once. Put nullable `teamKey` and `teamName` on assigned open **window copies only**, never on `current` used by updates. No team directory, per-row call, duplicate configuration pass or new model for labels. A name alone would merge distinct teams. A key alone would show internal names instead of the drawing.
+3. For By team only, left join `team.key = i.team_id` in the one existing projection over selected and changed IDs. Let `_project` populate nullable `teamKey` and `teamName` on every returned incident with a team, including ended rows and `updates`. I:103-121,291-339 already scopes and reuses those views. No separate window copies, saved label, directory or extra call. A name alone would merge distinct teams. A key alone would show internal names instead of the drawing. IQ7 and SG7 compare the same update IDs and existing facts, not the two added fields. Never count updates outside the window.
 4. Add nullable `groupCounts: Map<String,int>` to `ConsoleIncidentSnapshot`, also the feed window. The map uses the same decimal ID convention as `summaryMatches`. It carries one count per returned open ID, not arbitrary team or owner strings as JSON keys. Repetition costs bytes but needs neither a missing-key sentinel nor a separate capability flag. No field on ungrouped replies. An empty grouped answer sends `{}`. Derive a single identity-to-count table from returned opens. No separate total-group or missing-group field.
-5. In C `_usable`, after revision and stamp and before either path can mutate state, keep the totals and SG10 checks. Require the exact open ID set, paired team values or neither, consistent names per key and counts per identity at least as large as returned membership. Reject impossible coverage above matchedOpen or incomplete coverage when all opens fit. Never consume a rejected page. Reuse the existing snapshot retry and stale Error path. Cover raw unknown enums and wrong types without promising typed ID-5 validation before model decoding.
+5. In C `_usable`, after revision and stamp, keep the match totals and SG10 checks. Add only `query.group == null || result.groupCounts != null`. Our server supplies the values. Do not validate individual counts, ID sets or team pairs in the controller. A missing map rejects the entire grouped answer before any effects. Reuse snapshot retry and stale Error. An absent count within a present map leaves that heading without a number. Unsupported enum values and malformed types fail at model decoding, not as typed ID-5 errors.
 
-Upgrade all servers first. Confirm the SG6 distinction on snapshot and feed, then serve and reload the console. Old requests omit grouping. On rollback restore the prior console, reload and remove the group term from shared links before reverting servers. D1 will not silently widen a grouped address. A still-open new console against D1 must fail closed. No migration or backfill.
+Upgrade all servers first. Confirm the SG6 distinction on snapshot and feed, then serve and reload the console. Old requests omit grouping and get no new fields. During a mixed deployment the new console may alternate between results and Error but never silently flatten them. Choosing Not grouped works immediately. On rollback restore and reload the prior console before reverting servers. Grouped links show "This link does not work" until the upgrade is repeated. No migration or backfill.
 
 ## Placement and reading
 
 Use [Dart's insertion-ordered map](https://api.dart.dev/dart-core/Map/Map.html) of nullable identity to open rows. Flatten once in first-appearance order, then append the ended tail. Keep the wire list untouched. No extra sort, second controller or package. Retain `SliverMainAxisGroup` keyed by incident ID, `ConsoleReadingRow` and its pinned details (L:947-983). A grouped ListView can draw separators but cannot own the separate live and frozen orders, member slivers and existing anchor. Use a static `SliverToBoxAdapter` with Flutter `Semantics` heading, wrapping text and the existing person glyph before each block. `IncidentLine` already takes the Open remark (L:882-895). No new focus node for headings. Keep the row-only navigation list, not header indices.
 
-- Put the placed key and its last authorized label beside `_Placed.open`. Refresh row facts, search reasons, section totals and same-key labels at each accepted window, even at equal version. Compare painted ID sets per key against returned open sets, not full counts or just lengths. Hide a mismatched heading's number visually and in speech. A change only beyond the cut updates a valid partial count immediately. Recompute name collisions among painted keys only, including retained ones. Use the last label for a key no longer returned until its retained rows leave. Never look it up.
-- In `_calculate`, first count new IDs and collapsed exits as now. Exclude frozen-only rows. Count each retained section or open key switch once, not again in the rank comparison. Run the existing longest increasing subsequence on the remaining retained **grouped** order. A block reversal moves the minimum number of retained rows, not a header. A reversal back before apply cancels the pending move. Identity changes at an unchanged index still count. During the wait speak the placed group first and the live row facts next.
+- Replace `_Placed.open` with a single placement value `(open, key)`. Use a null key for ended or ungrouped rows. The boolean still distinguishes unassigned opens from ended rows. Key each static heading by group, separately from incident keys, to keep screen-reader position when blocks move. Use the newest returned name for that key from the window or updates, otherwise the name on the row still painted. No saved label or lookup. Determine name collisions from painted groups only. For a real No team say "Team No team, key net, 1 open" and "Group team No team, key net. Incident 1041, Open." Use the same key wording for both Storage namesakes. The key is not printed on the row.
+- Refresh facts, section totals and same-key labels at each accepted window, even at equal version. Compare painted ID sets per key against returned open sets, not full counts or just lengths. Hide a mismatched heading's number visually and in speech. A count change beyond the cut updates a valid partial count immediately. A row that waits to leave shows and speaks no match reason, unless its details are open. At L:237-249 clear `inCurrentAlert` on every collapsed exit, even with no update. An expanded exit freezes the last reason with the details. On return use the current answer.
+- In `_calculate`, first count new IDs and collapsed exits as now. Exclude frozen-only rows. Compare `(open, key)` at L:320 and count each changed value once, not again in the rank comparison. Run the existing longest increasing subsequence on the remaining retained **grouped** order. A block reversal moves the minimum number of retained rows, not a header. A reversal back before apply cancels the pending move. Identity changes at an unchanged index still count. During the wait speak the placed group first and the live row facts next.
 - Preserve the existing busy predicates, including selected text, list focus, scroll, expansion and the five-second pointer rule. Show changes or idle applies the latest blocks once. Keep frozen rows within their old group at a clamped former group-relative slot. Insert a frozen-only block at its former clamped block position, never inside another block. Keep relative order of multiple frozen rows. Ended freezes stay in their section. Retain the incident key, last read time and details. A frozen ID is not a current link target. Collapse removes its last orphan heading and follows UI8. Re-entry refreshes it without a second copy. Respect UI7 explicit focus versus idle, first new or last-used ID, and the surviving top anchor through height changes.
-- Keep IQ12 notice priority and the footer. Compute coverage from one count per distinct returned open key, including null. Append the approved sentence iff coverage is less than matchedOpen. Never infer absence from an ended omission, a frozen block or a partial count alone. Use the same result for speech. No group heading for empty results. Keep below-threshold groups separate from these headings.
+- At L:166 compare `_query` with `defaultIncidentQuery.copyWith(sort: _query.sort, group: _query.group)`. Neither ordering nor grouping should hide the two below-threshold lines. Keep IQ12 notice priority and the footer. Sum one count per distinct returned open key, including null. Append the approved sentence only when all represented counts are known and the sum is less than matchedOpen. Never infer absence from an ended omission, a frozen block or a partial count alone. Use the same result for speech. No group heading for empty results.
 
 ## Binding drawing and comparison
 
@@ -120,7 +121,7 @@ The built baseline is `/mnt/f/Dev/study/correlia-search-times-build/` at PR #206
 At double text all eight have menu navigation and phone rows. Use actual Flutter text scaling and `consoleLayoutWidth`, first for navigation then available list width. Check both sides of 679/680, 699/700, 759/760 and 1183/1184 list pixels, 900/901 window and doubled 1359/1360. Keep vertical access on short screens. No horizontal scrolling or clipped labels.
 
 - Direct: use U's `_Menu` and `_ChoiceMenu` at the right edge of line one above Order. Its generic requires a non-null value. Use the enum names and `none` as menu strings, convert once at selection. Include it in closing, disposal, focus transfer and invalid-time locking. Subtract the actual button and gap from `_roomBeside`. Keep 8 px gaps and Search plus button capped at 424 effective px. If a range leaves under 176 for the field, use "Opening times set" with full hint, panel and speech. Shorten the placeholder to "Search incidents" only when needed. Ended only removes the button and gap. Line two stays Status, Severity, optional Clear and Order or fixed ended text.
-- Folded: Search stays above Filters. Inside, Status, Severity, Opened and its fields, Order, Group, then optional Clear. Tint for nondefault visible group or order even without restrictions. Count status, severity and range only. Say "Open only, error and above, opened 14:05 to 14:10, by team, newest first" for the combined case. Suppress default order beside a chosen group. Use "Keeps the order", "Keeps the group" or "Keeps order and group" for the nondefaults that remain, none for ended-only. A choice closes the menu, not Filters. Clear closes Filters. Show all incidents is a separate full reset.
+- Folded: Search stays above Filters. Inside, Status, Severity, Opened and its fields, Order, Group, then optional Clear. Tint for nondefault visible group or order even without restrictions. Count status, severity and range only. Say "Open only, error and above, opened 14:05 to 14:10, by team, newest first" for the combined case. Suppress default order beside a chosen group. Use "Keeps the order", "Keeps the group" or "Keeps order and group" for the nondefaults that remain, none for ended-only. A choice closes the menu, not Filters. Clear leaves Filters open and moves focus to Status. If Filters is closed, focus goes to Filters. U:179-206 closes only the time fields. Show all incidents is a separate full reset.
 - Tab follows visual order into one row stop. Reverse Tab reverses it. Enter, Space or Down opens at the checked choice. Arrows, Home and End move, Enter or Space commits once, Escape returns to the trigger, Tab continues. Close the innermost menu before the disclosure. On fold move focus to the counterpart or closed Filters. Keep text editing local. Use the existing English region, "Group: By team", selected and expanded semantics, and "Groups open incidents. The group of the incident that comes first in the chosen order is at the top."
 - Use the drawn panel tint, edge inset, 8 px top and 7 px bottom, border and 15/20 semibold name, regular missing name and muted count. Use "most severe first within each group", "newest first within each group" or "last change first within each group". Speak "Team Storage, 2 open" or "Owner alex@example.test, 2 open" per notes, partial numbers as drawn. Show the key on the heading and speak it there and in each affected row for duplicate displayed names or a real No team. No extra row column. Read "Group team Storage. Incident 1042, Open." before the row facts and "Found in a past alert." last.
 
@@ -139,18 +140,41 @@ Use 30 December 2026 at 15:20 Europe/Berlin, sam@example.test, Storage (storage)
 
 With full, the wire gives 1042, 1041, 1040, 1038. The combined Open only, Error and above, full, newest, 14:05 inclusive to 14:10 exclusive case leaves Network 1041. Use `sameName`, `longTeam`, `longOwner`, `threshold`, `swap`, `taken`, `gone`, `noStorage`, `sg6` and `sg6all` unchanged. The large samples start at 3000 with app-0001, error, Disk full and 45-second opening intervals. Use administrator for those samples. Capture both ends.
 
-Pair all 408 applicable originals at their own viewport, scale, theme and data: the 120 `group-*`, `menu-group*`, `limit-group*` and `held-*` except `held-kept`, the 226 formerly adapted shots including all four `held-kept`, and the 62 folded checks. Use the disjoint D1 manifest rules at archived design lines 171-180. Exclude the 40 `today-*` and `t2-*`. Check alignment, 4.5:1 text and 3:1 control contrast, touch targets, wrapping, keyboard rings, reduced motion and semantic order. Store images outside Git, drawing left and build right, one pair per screen. Record hashes and every discrepancy. Fix or ask individually before a walk or PR. Reviewer must inspect pairs.
+### Build pairs
 
-### Missing combined states for the designer
+From the original `shots.sha256` take the basename before the first width suffix (`-` followed by digits). Include every recorded viewport, theme, scroll position and scale for the following disjoint selections:
 
-These are requests for references, not new layouts. Supply 1440 and 390, light and dark, plus 320 and real 200% for wrapping. Use the same clock, viewer and data. Bind the new files by hash after owner approval. Do not infer approval from existing combinations.
+| State rule | Pairs |
+|---|---:|
+| Starts with `group-`, `menu-group`, `limit-group` or `held-`, except exact `held-kept` | 120 |
+| Exact `default` or `everything` | 64 |
+| Starts with `filters-` | 8 |
+| Exact `held-kept`, `lost-team`, `offline`, `times-short` or `bad-time-link` | 20 |
+| Total from the original drawing | 212 |
 
-1. Real No team: rename Network to No team, keep key net and 1039 unassigned. Show both headings, the real key, and the two different rows 1041 and 1039. No collision with Storage.
-2. Moving block: under By team change 1041 to critical at 15:20 and use Last change first. Hold the former Storage block first while 1040 is open, then show Network first with the same expansion. Keep counts 2, 1, 1 and the unchanged ended order. Show the pending move and the applied state.
-3. Draft with changes: `?q=full&group=team`, type db without applying while Buffer full becomes Recovered buffer and 1039 gains Pool full. Show the pending prefix, applied full, solid Search, held Storage and Network, one arrival and one exit and working Show changes. Also rerun the D1 ungrouped `draft-with-changes` capture.
-4. Group only retained on Clear: `?q=full&group=team`, default order, open phone Filters. Show the group choice, Clear and "Keeps the group". After Clear show By team with four open, no restriction count. The existing all-set picture covers both retained choices, not this note.
-5. Grouped partial result during a wait: use `sg6`, exchange one returned Network ID with the next Network ID by rank while reading. Show the held IDs, no Network count, unchanged Storage 498, pending arrival and exit, and the footer with three open and twelve ended missing plus the group sentence. Capture the bottom as well as the top.
-6. Grouped failure and empty results: reuse D1 Error and Try now for `?q=full&group=team` without an accepted window, then with the stale 15:19:50 window. Also show `?q=absent&group=team` with zero matches, both base totals and Clear. No new error copy. Keep the existing broken-link and sign-in screens unchanged.
+Do not pair the 40 old or rejected pictures. The remaining 196 D1 states repeat the Group button. If captured automatically, inspect only differences outside that button against D1. For required pairs put the drawing left and build right at the same size with the same data. Keep images outside Git. Record hashes, alignment, 4.5:1 text and 3:1 control contrast, wrapping, touch targets, focus rings, reduced motion and semantic order. Have the reviewer inspect the pairs. Fix or ask about each new difference before a walk or PR.
+
+### Additional pictures awaiting owner approval
+
+Use `/mnt/f/Dev/study/correlia-incident-grouping/notes.md` and the following selections from that folder only. These pairs are additional to the 212. Use all supplied variants of the named states unless a filename is specified.
+
+The following SHA-256 pins cover the seven-state drawing. The pinned notes list the full asset set, including the fonts, and the pinned manifest lists all 98 images. Verified both sets. The 47 required additional pairs are 14 for state 1, 10 for state 2, one for state 4, 16 for state 5 and six for state 7. That makes 259 pairs in all. Approval is pending.
+
+```
+60d52bf16492711218cc2345c1846dc8c2f382eb34bb5d72925b1d4cad47384e  notes.md
+ee06962be91782655e4a1e8fe81afad632b6e21eee8f0943dca873de4cb819ae  shots.sha256
+e3738f6f715a8f82aecbf3ad892d42ea6a143097748de430efbcb25da43b4d51  overview.png
+5084724be7716ae4ecbebb78b3b4c1fdd412c7400d818c0791614197217a0a71  assets/console.js
+9b0c447aacf201b74d95c26854888b68695118d1b10b32855285b876836d5cb5  assets/data.js
+```
+
+1. `real-no-team` and `real-no-team-keys`: Storage 2, the real No team with key net and 1041, then unassigned 1039. Only the real team has a key and bold name.
+2. `group-moves`, `group-moves-next` and `group-moves-shown`: Last change first, By team. At 15:20 both 1041 and its only alert Buffer full become critical. Hold Storage first while 1040 is open. Say "1 incident would move." Apply Network first, keeping counts 2 for Storage, 1 for Network and 1 for No team. Preserve 1040, last-used focus and ended order.
+3. `draft-held` variants are reference only, no pairs. With db typed over full, 1041 loses its hit and 1039 gains Pool full. Retain the pending prefix, one arrival and exit, and working Show changes. Drop the collapsed row's reason. Keep the approved waiting wording and spaces unchanged.
+4. Pair only `filters-group-390-light.png`. The folded panel shows "Keeps the group" with full and By team at default order. Clear leaves it open with focus on Status and restores four open and two ended. The note exists only in folded mode. At 1440 nothing new needs comparison.
+5. `limit-held`, `limit-held-end`, `limit-held-shown` and `limit-held-shown-end`: 3499 drops to warning at 15:20, so 3500 takes place 500. Network holds 3498 and 3499 without a count or a match reason for 3499. After Show changes it has 3498 and 3500 and says "2 of 4 shown". Storage keeps 498. The footer still names three missing open and twelve missing ended incidents and a missing group.
+6. `group-failed`, `group-failed-kept` and `group-none` are reference only, no pairs. Try now appears without an earlier answer for this query, not beside the stale 15:19:50 list. Preserve the authorized navigation counts. No matches for absent gives both readable totals and Clear.
+7. `group-kept` and `group-kept-next`: start at `group-open` with full and By team. Change Disk 95%_full to Disk recovered. Freeze expanded 1042 with its 15:20:00 details and past-alert reason. Show Open 2 and one matching ended row. Navigation stays at four open and six firing. Announce the freeze, then "1 incident would move." The retained open order is 1040, 1041. The target order is 1041 (error), 1040 (warning). Their longest increasing subsequence has length one, so one moves. Frozen 1042 is neither a move nor an exit. Hold Storage without a number above Network 1. Show changes puts Network first and keeps 1042 above 1040 in Storage without a number. Collapse leaves Storage 1. Test the applied state without a pair.
 
 ## Diagrams (FULL)
 
@@ -203,7 +227,7 @@ flowchart LR
   Rank --> Window
   Matches --> Ended --> Window
   Window --> Projection --> Evidence --> Placement
-  Activity --> Updates
+  Activity --> Projection --> Updates
 ```
 
 ## State & Ownership (FULL)
@@ -214,7 +238,7 @@ flowchart LR
 | Text, times, menu and focus | Controls state | Local choice preserves drafts. History, reset, leaving or replacement clears them | Current controllers, never the RPC |
 | Counts, labels and rank | Reader | One repeatable read | Scoped matches in PostgreSQL |
 | Revision, cursor, results, panels and waits | Incident controller | Replace on changed criteria. Discard both lists on stamp loss | Latest accepted window, not updates |
-| Placed keys, labels, pending moves and speech | List state | Apply, collapse, reversal or view disposal | Painted order for navigation only |
+| Placed section and key, pending moves and speech | List state | Apply, collapse, reversal or view disposal | Painted order for navigation only |
 | Access epoch | Existing signed-in gate | Recheck before recovery, replace on refusal, stamp or session loss | Current server identity and rights |
 
 ## Failure & Visibility (FULL)
@@ -223,7 +247,7 @@ flowchart LR
 |---|---|---|
 | Parser rejects a link | IQ6 or SG14, no incident badge or request | Correct bounds or reset. No fallback, even after sign-in |
 | Reader busy or over deadline | Busy preserves the view. Failure uses existing Error behavior | SR5 on busy, snapshot after failed feed, no partial effects |
-| Old server or inconsistent grouping | Error, at most stale same-query rows | Same criteria on Try now or scheduled retry. Upgrade the pool |
+| Old server without a grouping map | Error, at most stale same-query rows | Same criteria on first-load Try now or scheduled retry. Upgrade the pool |
 | Transport or process loss | IQ17 Offline or reconnecting with last success if available | Verify identity first. Fresh snapshot, no missed-page replay |
 | Changed rights, denial or sign-out | Empty both views before replacement, Try again or sign-in | Keep the current address. A hidden Alerts return target cannot cross sessions |
 | Late answers or disposed page | No visible effect, intentional | No retry on behalf of an obsolete query |
@@ -233,7 +257,7 @@ flowchart LR
 | Work | Bound and behavior | At 10x and 100x |
 |---|---|---|
 | RPC and SQL | Existing two shared slots, two-second deadline, no admission queue. One scoped partition over matching opens, up to 25,000 in the fixture. May sort or spill | At 250k and 2.5M incidents the partition, owner join and D1 search can exhaust the deadline. Fail without partial data |
-| Transfer | Up to 500 map entries, at most 500 team pairs. Keys and names each up to 128 scalar values, up to 512,000 raw UTF-8 bytes together before JSON escaping and framing. Same feed page of 200 in the console | Same returned cap. No labels added to activity or members |
+| Transfer | Up to 500 map entries. By team can add 500 team pairs to the window and 200 to console updates, up to 1,000 updates for API callers. Each pair can carry 2 × 128 scalar values, up to 1,024 UTF-8 bytes before JSON escaping and framing | Same page limits, at most 700 pairs in a console reply and 1,500 in an API reply. No team fields added to members |
 | Client | One serialized read, one coalesced follow-up, existing wake and retry timers. Linear grouping and membership sets, retained rank comparison O(n log n) | At most 500 current opens and 500 current headings. Retained expansions add one placement per existing frozen panel, not per past answer. No extra history |
 | Retention | Existing expanded details stay until collapse, replacement or access loss. No new independent cap or cache | Repeated displacement can accumulate user-opened panels. Do not retain orphan headings or previous windows |
 
@@ -241,11 +265,13 @@ flowchart LR
 
 No product or database run during planning. D1's `evidence/measurements.md:7-55,127` reports 56.9 to 65.2 percent of ordinary answers with five searches on long history. Its first long admin run missed the ten-second condition at 11.8 seconds and the repeat took 7.8. Those are not D2 results. The copied D1 `eval.py` combines two independent branches with an unconditional share test. Do not use its verdict.
 
-Use the D1 temporary driver on a private copy only, or adapt `correlia_server/test/load/team_scope_load_test.dart` as in D1. No test depends on a temporary path. Use generated clients, real admission, both subscriptions, watermark and decoded HTTP replies on disposable embedded PostgreSQL C.utf8, made-up data and free ports. Keep 25,000 incidents, 20,000 people, 1,000 teams, 100,045 grants, viewer in 50 teams, admin and 100,000 activities. Short means 120,000 alerts and 100,196 placements. Long means 1,019,804 alerts and 1,000,000 placements. Keep D1's four rule IDs, nullable teams, assigned owners on every third eligible ID, past and current hits and fixture term frequencies. Confirm actual cardinalities. Compare identical seeds and ranks, not results from different machines.
+Use the D1 temporary driver on a private copy only, or adapt `correlia_server/test/load/team_scope_load_test.dart` as in D1. No test depends on a temporary path. Use generated clients, real admission, both subscriptions, watermark and decoded HTTP replies on disposable embedded PostgreSQL C.utf8, made-up data and free ports. Keep 25,000 incidents, 20,000 people, 1,000 teams, 100,045 grants, viewer in 50 teams, admin and 100,000 activities. Run only the long history with 1,019,804 alerts and 1,000,000 placements. Keep D1's four rule IDs, nullable teams, assigned owners on every third eligible ID, past and current hits and fixture term frequencies. Confirm actual cardinalities. Compare identical seeds and ranks, not results from different machines.
 
-For each history and scope, measure ungrouped, team, rule and owner with no text and with `db`. Warm once then collect ten snapshots and ten quiet feeds apiece, through decoding. Report sample sizes, success and busy counts, failures, p50, p95, max, response bytes, full matches, distinct groups, shown IDs and omissions. Give deltas against the same ungrouped query. Inspect executed plans and buffers for partition sort, spill, person join, membership checks and summary loops. No new history pass. Check one selective `disk full` query with bounds and one empty result. Check both occupied slots and a competing member read. Keep correctness tests on barriers and injected clocks, not timing.
+For viewer and admin separately, with no text and with `db`, warm each of ungrouped, team, rule and owner once and time ten snapshots through decoding. Record executed plans, sort, spill, owner join, summary loops, response bytes, full matches, IDs, omissions, success, busy, failures, p50, p95 and maximum. Compare against the same scope and text without grouping. No second placement scan. D1's short history used the same incident count. Grouping adds work over incidents, not another history pass, so do not repeat the short or 120,000-firing runs.
 
-For concurrency, use two matched sets per history and scope. In every minute 25 ordinary lists stay ungrouped without text. In set A the other five have no text. In set B all five search `db`, **including the control**. Within each set compare group off against five By team, five By rule and five By owner separately. Use the same control for the three comparisons within a round. Run three rounds, alternating the control with grouped cases and rotating the order of the three choices. This isolates the cost of each partition from D1's search cost. Also compare A and B controls and show each grouped search against A for the total loss, never as its pass test.
+Fix the slowest choice separately for each scope and text setting before live runs. Rank team, rule and owner by greatest median snapshot time (mean of the fifth and sixth ordered times), then greatest maximum, then team, rule, owner in that order. Use unrounded values. Report failed calls, never treat them as quick answers. If ten successful timings are unavailable, report the incomplete sample and stop rather than select a faster survivor. Warm and measure ten quiet feeds only for that winning grouping in each setting. Both calls share I `_view`.
+
+Run two live admin comparisons. Keep 25 ordinary lists ungrouped without text. In the first comparison the other five have no text. In the second all five search `db`, including in the control. Compare grouping off with that setting's slowest choice. Alternate control and grouped minutes for three rounds apiece. Add both viewer comparisons only if any viewer grouped snapshot median exceeds 110% of its matched ungrouped median. This compares like searches so D1's lost answers do not count as a grouping effect.
 
 Keep 2,000 firing alerts and commit a readable incident change and activity each second. Use 30 independent clients, their own snapshots and cursors, starts spread over the first second, 0 to 50 ms seeded request jitter and round seeds 4831 + 101 × round plus lane index. Count actual commits, wakes, attempts, busy share, answers, failures, first answer and longest gap by lane and kind. Include startup, never-answered lanes and the trailing gap up to second 60. No credit for late completions. Missing lanes, incomplete rounds or no delivered wakes invalidate the measurement.
 
@@ -254,11 +280,11 @@ Follow SR1 to SR5: first wake draws 0 to 1,000 ms, further signals share the dea
 Apply exactly one case per matched comparison:
 
 1. **Control meets both conditions in all three runs.** No ordinary list goes 30 seconds without an answer and each of the other five gets its first answer within ten seconds. The grouped case passes if it meets those same two conditions in all three runs. Nothing else decides.
-2. **Control misses either condition.** Report the control failure separately. Only in this case, the grouped case passes if the median of the three one-minute answer totals for the 25 ordinary lists is at least three quarters of the corresponding control median and there is no `console_read_failed` in the changed case.
+2. **Control misses either condition in any of its three rounds.** Report that separately. The grouped case then passes if both are true. The middle one of its three one-minute answer totals for the 25 ordinary lists is at least three quarters of the control's middle total. All 30 incident lists together, over the three rounds, have no more `console_read_failed` than the control has.
 
-In both cases report absolute and percentage answers lost, including the worst lane. Report a zero denominator as such. Show reductions to the owner even on a pass. Repeat a failed comparison once on a quiet machine with its control and identical seeds. Retain both results. A second failure stops for the owner, not a change to the rule or schedule. Keep the long admin 120,000-firing five-search comparison with grouping off and the slowest grouped search by measured p95, for context only. D1's 0/1/10 search sweep tests search concurrency, not grouping. Do not repeat it.
+If a comparison fails, repeat it once with its control and the same seeds. It passes if the repeat passes. Report both. A second failure stops for the owner. In both cases report absolute and percentage answers lost, including the worst lane. Report a zero denominator as such. Show reductions even on a pass. Count failures on Incidents, not Alerts. Do not change the schedule or turn timings into CI assertions.
 
-Allow 96 live minutes (2 histories × 2 scopes × 2 text settings × 4 variants × 3 rounds), two heavy comparison minutes and about 20 to 35 minutes for setup, isolated calls, plans and cleanup, excluding repeats. Use the gaming check before heavy work, one history at a time. Never reuse another cluster or make timing a CI assertion.
+Allow about 20 to 25 minutes, including 12 live minutes for admin, setup, isolated calls, plans and cleanup. Add 12 live minutes if the viewer trigger fires and six per repeated comparison. Run the gaming check before heavy work. Never reuse another cluster.
 
 ## Flow & State Gaps (FULL)
 
@@ -288,14 +314,14 @@ Count additions plus deletions including English input and browser work. D1 esti
 
 | Work | Code | Tests | Basis after reuse, including reserve |
 |---|---:|---:|---|
-| Reader and wire | 245 | 485 | Two SQL paths, window copies, count consistency, grants and raw calls |
-| Links and compatibility | 145 | 300 | Existing query parser, reset, both response gates and A/B/A fixtures |
-| Controls | 225 | 315 | Existing menu, width calculation, focus, disclosure and English |
-| Placement and headings | 625 | 665 | Block order, frozen slots, move accounting, speech, omissions and anchor tests |
-| Browser and measurement | 0 | 205 | Extend journeys and copied driver, no new framework |
-| Total | 1,240 | 1,970 | 3,210 hand-written lines, 36% above the draft |
+| Reader and wire | 210 | 420 | Two SQL paths, one projection, grants and raw calls |
+| Links and compatibility | 110 | 215 | One new condition, existing query and controller fixtures |
+| Controls | 155 | 270 | Fourth menu, width, focus, disclosure and English |
+| Placement and headings | 495 | 575 | Combined placement, frozen slots, speech, omissions and anchors |
+| Browser and measurement | 0 | 145 | Extend journeys and copied driver, no new framework |
+| Total | 970 | 1,625 | 2,595 hand-written lines, about 10% above the original draft |
 
-13 tasks, five groups, three changed specs, none new. Allow 640 generated and 900 planning, review, guides and evidence lines. At 40/30/100 bytes per line plus half for diff context, about 356.4 kB and 139k review tokens at three bytes each plus 20k context. Recount against the base after each complete group. Stop at 3,540 hand lines (half again the draft), or earlier if any limit would break: 20 tasks, eight groups, 4,000 hand lines, 1 MB or 250k tokens. Ask the coordinator before any split or waiver.
+13 tasks, five groups, three changed specs, none new. Allow 640 generated and 900 planning, review, guides and evidence lines. At 40/30/100 bytes per line plus half for diff context, about 319.5 kB and 127k review tokens at three bytes each plus 20k context. Recount against the base after each complete group. Stop at 3,540 hand lines (half again the draft), or earlier if any limit would break: 20 tasks, eight groups, 4,000 hand lines, 1 MB or 250k tokens. Ask the coordinator before any split or waiver.
 
 ## ADRs
 

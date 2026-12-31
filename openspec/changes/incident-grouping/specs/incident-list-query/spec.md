@@ -39,4 +39,4 @@ The console SHALL partition only returned open matches by exact assigned team ke
 #### Scenario: SG6 Groups across the cut
 - **WHEN** 498 Storage, four Network and one Support open matches rank in that order ahead of twelve ended matches, then the last five open matches all belong to Network
 - **THEN** both windows contain the same first 500 IDs as their ungrouped queries. The first includes two of four Network matches and no Support label. The second includes two of five Network matches. Both omit three open and twelve ended
-- **AND** with 499 open matches and three ended, one ended row fits. With exactly 500 open and no ended matches nothing is missing. Changing the open order can change membership only as IQ3 permits
+- **AND** with 499 open matches and three ended, one ended row fits. With exactly 500 open and no ended matches nothing is missing. With 501 open matches on one team, every returned open row has the full count of 501. Changing the open order can change membership only as IQ3 permits
