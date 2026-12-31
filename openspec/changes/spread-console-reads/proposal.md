@@ -6,7 +6,7 @@ When many consoles learn of the same change, they ask for Incidents together. On
 
 ## What Changes
 
-- Give each live list a short random wait after a wake-up. Combine later signals without moving the deadline. Spread busy retries too.
+- Wait zero to 1,000 ms after an incident wake-up. Combine later signals without moving the deadline. Retry busy reads after a fresh draw alone. The owner will decide whether Alerts also waits (D2).
 - Keep first reads, explicit choices, recovery and access checks independent of the wake wait. No new screen state or text.
 
 ## Capabilities
@@ -21,7 +21,7 @@ None.
 
 ## Impact
 
-One PR for the two Flutter feed controllers, their tests and one line in `changes/0.2.0.md`. No server, protocol, limit, queue, storage, dependency or setting changes. No search, grouping, other issue, release or VERSION change. Defend against coincident signals and obsolete callbacks in ordinary tabs, not hostile traffic. The coordinator runs the independent design review before the owner considers the plan. Starting the build requires separate approval.
+One PR for the two Flutter feed controllers, their tests and one line in `changes/0.2.0.md`. No server, protocol, limit, queue, storage, dependency or setting changes. No search, grouping, other issue, release or VERSION change. Defend against coincident signals and obsolete callbacks in ordinary tabs, not hostile traffic. The coordinator's first design review found no blockers. The plan and build still need separate approval.
 
 ## Decision Making
 
@@ -34,4 +34,12 @@ DECISION_MAKING: important
 - **Rejected:** Measure only after adding search. Ordinary lists already compete.
 - **Reversal cost:** low
 - **Important:** yes, affects when readers see live changes.
-- **Chosen by:** user, order only. The wait remains open.
+- **Chosen by:** user, order only.
+
+### S2: Maximum wait
+
+- **Choice:** 1,000 ms. Item 782, 2026-12-31: "Correlia: how long may a console wait, at most, before it reads after a change? -> Up to one second (recommended)"
+- **Rejected:** 500 ms gave more refusals in the first comparison. Two seconds would delay quiet updates longer.
+- **Reversal cost:** low
+- **Important:** yes, affects when updates appear.
+- **Chosen by:** user, maximum only.

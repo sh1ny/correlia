@@ -1,3 +1,6 @@
+<!-- Item 782, 2026-12-31: "Correlia: how long may a console wait, at most, before it reads after a change? -> Up to one second (recommended)" -->
+<!-- Draft for D2 option A. If the owner chooses B, keep Live alert list unchanged and limit the wake wait to Incidents. -->
+
 ## MODIFIED Requirements
 
 ### Requirement: Live alert list
@@ -27,7 +30,7 @@ It loads a snapshot, follows the change feed on coalesced wake-ups and checks ev
 
 ### Requirement: Spread live reads
 
-Each connected list SHALL independently choose a random wait from zero through the agreed maximum on its first wake-up. Later signals SHALL share that deadline. Expiry requests one serialized read of the current view. User choices, recovery and scheduled checks SHALL NOT wait for a wake timer. A stopped view SHALL start no more reads.
+Each connected list SHALL independently choose a random wait from zero through 1,000 ms on its first wake-up. Later signals SHALL share that deadline. Expiry requests one serialized read of the current view. User choices, recovery and scheduled checks SHALL NOT wait for a wake timer. A stopped view SHALL start no more reads.
 
 #### Scenario: SR1 Signals keep coming
 - **WHEN** either list receives a burst and then a steady stream, including during a read
@@ -47,4 +50,4 @@ Each connected list SHALL independently choose a random wait from zero through t
 
 #### Scenario: SR5 Busy is not a new wake
 - **WHEN** a list, member or refresh read returns busy and more signals or safety checks arrive
-- **THEN** retain the view and queued work. Retry once after 500 ms plus a fresh draw from the same range. Signals add at most one due list read and cannot cancel, postpone or duplicate the retry
+- **THEN** retain the view and queued work. Retry once after a fresh draw from the same range. Signals add at most one due list read and cannot cancel, postpone or duplicate the retry
