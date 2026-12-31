@@ -58,16 +58,19 @@ class Install {
     return [...log.matchAll(/First admin setup token: ([\w-]{43})/g)].at(-1)[1];
   }
 
+  sql = async statement => (await this.compose(
+    'exec', '-T', '--user', 'postgres', 'postgres', 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-d', 'correlia', '-c', statement,
+  )).trim();
+
   mailbox = async resource =>
     this.compose('exec', '-T', 'mail', 'wget', '-q', '-O', '-', `http://127.0.0.1:8025/${resource}`);
 
   mails = async () => JSON.parse(await this.mailbox('api/v1/messages')).messages;
 
   /** The saved code request for [address], or an empty string. */
-  savedRequest = async address => (await this.compose(
-    'exec', '-T', '--user', 'postgres', 'postgres', 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-d', 'correlia', '-c',
+  savedRequest = address => this.sql(
     `SELECT id FROM serverpod_auth_idp_email_account_otp_login_request WHERE email = '${address}'`,
-  )).trim();
+  );
 
   /** Runs [request] and returns the code from the one mail it causes, once the server has saved that code. */
   async codeMailedBy(request, address) {
@@ -123,9 +126,9 @@ class Install {
 
 /** One browser profile on the console, with everything it sent and received. */
 class Reader {
-  static async open(browser, route, prepare = async () => {}) {
+  static async open(browser, route, prepare = async () => {}, options = {}) {
     const self = new Reader();
-    self.context = await browser.newContext();
+    self.context = await browser.newContext(options);
     self.context.setDefaultTimeout(hangGuard);
     self.page = await self.context.newPage();
     self.watch(self.page);
@@ -228,6 +231,7 @@ class Reader {
     await this.sees('You are signed out.');
     await this.mustSignIn(before);
     assert.equal(await this.page.getByText('did not confirm the sign-out').count(), 0, 'no false warning');
+    assert.equal(await this.field('Search incidents').count(), 0, 'the search is gone');
   }
 
   field = label => this.page.getByLabel(label, { exact: true });
@@ -248,6 +252,14 @@ class Reader {
     await this.page.keyboard.type(text);
     // A failed assert.equal would print the value, which can be a token or code.
     assert.ok(await field.inputValue() === text, `${label} holds what was typed`);
+  }
+
+  /** Reads the field [label]. Flutter gives the page its text only while it has the keyboard. */
+  async holds(label) {
+    const field = this.field(label);
+    await field.click();
+    await this.takesKeys(field);
+    return field.inputValue();
   }
 
   /** Presses [name] and returns the reply of the [call] it makes. */
@@ -507,15 +519,18 @@ async function keepsChoices(person) {
   assert.equal(await steps(), before + 1, 'one choice is one history step');
   await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
   // Each key press moves to the next stop that a person can see, in both directions.
-  const stops = ['Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  await person.field('Search incidents').click();
   for (const stop of stops.slice(1)) {
     await press('Tab');
     await focused(stop);
   }
-  for (const stop of stops.slice(0, -1).reverse()) {
+  for (const stop of stops.slice(1, -1).reverse()) {
     await press('Shift+Tab');
     await focused(stop);
   }
+  await press('Shift+Tab');
+  await person.takesKeys(person.field(stops[0]));
 
   await choice('Order: Most severe first').click();
   await page.getByRole('menuitemradio', { name: 'Newest first', exact: true }).click();
@@ -568,6 +583,93 @@ async function keepsChoices(person) {
   await choice('Severity: Critical only').waitFor();
 }
 
+/** Searches and sets opening times as a person does, in two time zones with a fixed clock. */
+async function searches(browser, { page: signedIn }) {
+  const cookies = await signedIn.context().cookies();
+  const open = (route, timezoneId) => Reader.open(browser, route, async page => {
+    await page.context().addCookies(cookies);
+    await page.clock.setFixedTime('2026-12-30T14:20:00Z');
+  }, { timezoneId });
+  const berlin = await open('/incidents', 'Europe/Berlin');
+  const { page } = berlin;
+  const at = route => page.waitForURL(consoleUrl + route);
+  const reads = () => berlin.requests.filter(request => request.url().includes('/incidentConsole/')).length;
+  const steps = () => page.evaluate(() => history.length);
+  const edit = async (field, text) => {
+    await berlin.takesKeys(field);
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type(text);
+  };
+  const search = berlin.field('Search incidents');
+  const from = page.getByLabel(/^From, UTC/);
+
+  // Typing only marks the text. A second click must not take the keyboard away.
+  const [readsBefore, stepsBefore] = [reads(), await steps()];
+  await search.click();
+  await search.click();
+  await edit(search, 'DISCONNECT');
+  await berlin.sees('Search is not applied yet.', false);
+  assert.deepEqual([reads(), await steps()], [readsBefore, stepsBefore], 'typing sends and stores nothing');
+  await page.keyboard.press('Enter');
+  await at('/incidents?q=DISCONNECT');
+  assert.equal(await steps(), stepsBefore + 1, 'one search is one history step');
+  await berlin.sees('Filtered: 1 of 1 open', false);
+
+  // A skipped hour names the times that work, and the keys go on correcting it.
+  await berlin.button('Opening time: any').click();
+  await edit(from, '2026-03-29 02:30');
+  await page.keyboard.press('Enter');
+  await page.locator('[aria-invalid=true][aria-description^="The clocks skipped 02:30 on 29 March 2026."]').waitFor();
+  await berlin.takesKeys(from);
+  console.log(`  a wrong time is spoken as ${JSON.stringify(await from.evaluate(
+    ({ ariaLabel, ariaInvalid, ariaDescription }) => ({ ariaLabel, ariaInvalid, ariaDescription }),
+  ))}`);
+  await edit(from, '14:05');
+  await page.keyboard.press('Enter');
+  const link = '/incidents?q=DISCONNECT&from=2026-12-30T13:05:00Z';
+  await at(link);
+  await berlin.button('Opening time: from 14:05').waitFor();
+  await page.goBack();
+  await at('/incidents?q=DISCONNECT');
+  await berlin.button('Opening time: any').waitFor();
+  await page.goForward();
+  await at(link);
+  await berlin.reload();
+  await berlin.button('Opening time: from 14:05').waitFor();
+  assert.equal(await berlin.holds('Search incidents'), 'DISCONNECT');
+
+  const newYork = await open(link, 'America/New_York');
+  await newYork.button('Opening time: from 08:05').waitFor();
+  assert.equal(newYork.page.url(), consoleUrl + link);
+  await newYork.context.close();
+  await berlin.context.close();
+  console.log('  a search and a time kept one address through Back, Forward, reload and another time zone');
+}
+
+/** Takes a team away while its incident is on the page and a new search is typed. */
+async function losesTeam(install, admin, person) {
+  const allowed = async (call, body) => assert.equal((await admin.call(call, body)).status, 200, call);
+  await allowed('teams/create', { key: 'storage', name: 'Storage' });
+  await allowed('teams/setMember', { key: 'storage', email: reader, role: 'viewer' });
+  await install.sendAlert('TeamOnly');
+  await person.reload(() => person.visit('/incidents?q=teamonly'));
+  const row = person.page.getByRole('button', { name: /^Incident \d+, Open.* TeamOnly/ });
+  await row.waitFor();
+  // The bundled rule names no team.
+  const moved = await install.sql(`UPDATE incidents SET team_id = 'storage' WHERE display_parts::text LIKE '%TeamOnly%' RETURNING team_id`);
+  assert.match(moved, /^storage/);
+  await person.reload();
+  await row.waitFor();
+  await person.type('Search incidents', 'draft');
+  await person.sees('Search is not applied yet.', false);
+  await allowed('teams/setMember', { key: 'storage', email: reader, role: 'remove' });
+  await row.waitFor({ state: 'detached' });
+  await person.sees('No incident matches the filters');
+  assert.equal(await person.holds('Search incidents'), 'teamonly', 'other rights drop the draft');
+  assert.equal(person.page.url(), `${consoleUrl}/incidents?q=teamonly`);
+  console.log('  a lost team removed its incident and the draft, and kept the address');
+}
+
 async function prove(engine) {
   const install = await Install.start();
   const browser = await playwright[engine].connect(PLAYWRIGHT_SERVER).catch(async error => {
@@ -615,6 +717,7 @@ async function prove(engine) {
     await person.page.getByRole('link', { name: /^Alerts/ }).click();
     await install.sendAlert('BeforeDisconnect');
     await person.sees('BeforeDisconnect', false);
+    await searches(browser, person);
     await keepsChoices(person);
     await person.page.getByRole('link', { name: /^Alerts/ }).click();
     await person.sees('BeforeDisconnect', false);
@@ -625,12 +728,24 @@ async function prove(engine) {
         timeout: hangGuard,
       }).then(() => true, () => false),
     });
-    await install.compose('restart', 'correlia');
+    await install.compose('stop', 'correlia');
+    // The new search waits until the server has said again who this is.
+    await person.page.getByRole('link', { name: /^Incidents/ }).click();
+    await person.sees('Offline');
+    const [calls, late] = [person.requests.length, 'severity=critical&q=reconnect'];
+    await person.type('Search incidents', 'reconnect');
+    await person.page.keyboard.press('Enter');
+    await person.page.waitForURL(`${consoleUrl}/incidents?${late}`);
     await install.compose('up', '--wait', 'correlia');
     // The mailbox shares the network of the server's old process.
     await install.compose('up', '--wait', '--force-recreate', '--no-deps', 'mail');
     await reopened;
     assert.ok(person.sockets.length > lost);
+    const read = person.requests.findIndex((request, index) => index >= calls && request.url().includes('/incidentConsole/'));
+    const confirmed = await Promise.all(person.requests.slice(calls, read)
+      .filter(request => request.url().endsWith('/me/get')).map(async request => (await request.response())?.status()));
+    assert.ok(confirmed.includes(200), 'no list is read before the person is confirmed');
+    await person.page.getByRole('link', { name: /^Alerts/ }).click();
     // A new stream may start with one message about older activity, so only the second one proves a change.
     await install.sendAlert('Reconnected');
     await person.delivers(1, lost);
@@ -640,7 +755,8 @@ async function prove(engine) {
     await person.shows(reader, 'operator');
     await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('AfterReconnect', false);
-    assert.equal(person.page.url(), `${consoleUrl}/incidents?severity=critical`, 'the list kept its filter');
+    assert.equal(person.page.url(), `${consoleUrl}/incidents?${late}`, 'the list kept its filters');
+    assert.equal(await person.page.getByRole('button', { name: /^Incident \d+, .*BeforeDisconnect/ }).count(), 0, 'the search made offline applies');
     await person.button('Severity: Critical only').waitFor();
     console.log('  after a server restart both lists reconnected in cookie mode and showed a new alert');
 
@@ -723,6 +839,7 @@ async function prove(engine) {
     await person.shows(reader, 'viewer');
     await person.sees('AfterRemoval', false);
     console.log('  removal cleared the open list and stopped it for good, and a new invitation let the reader back in');
+    await losesTeam(install, admin, person);
 
     await person.close(codes);
     await admin.close([token, claim.code]);

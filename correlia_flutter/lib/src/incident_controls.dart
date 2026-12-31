@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show SemanticsRole;
+import 'dart:ui' show SemanticsHitTestBehavior, SemanticsRole;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
@@ -285,7 +286,20 @@ final class IncidentControlsState extends State<IncidentControls> {
     }
     final wrong = _checkTimes(now);
     setState(() => _timesOpen = wrong != null);
-    if (wrong != null) return wrong.focus.requestFocus();
+    if (wrong != null) {
+      wrong.focus.requestFocus();
+      if (!_folded) return;
+      // The error stands below the field, which may be at the lower edge.
+      return _afterFrame(() {
+        final field = wrong.focus.context;
+        final box = field?.findRenderObject();
+        if (field == null || box is! RenderBox) return;
+        // Four lines are enough for the longest error on a phone.
+        final end = box.localToGlobal(Offset(0, 5 * box.size.height)).dy;
+        if (end <= MediaQuery.sizeOf(field).height) return;
+        unawaited(Scrollable.ensureVisible(field, alignment: .5));
+      });
+    }
     _opened.requestFocus();
     _commit(
       widget.query.copyWith(
@@ -369,6 +383,7 @@ final class IncidentControlsState extends State<IncidentControls> {
       26 * scale,
       widget.width < 700 ? 44.0 : 32.0,
     );
+    final inset = (widget.width < 700 ? 15 : 13) * scale;
     void closeTimes() => setState(() => _timesOpen = false);
 
     final statusMenu = _ChoiceMenu<ConsoleIncidentStatus>(
@@ -467,7 +482,7 @@ final class IncidentControlsState extends State<IncidentControls> {
         words.applyTimes,
         solid: timesChanged || !valid,
         height: entry,
-        padding: 13 * scale,
+        padding: _folded ? inset : 13 * scale,
         onPressed: _submitTimes,
       ),
       remove:
@@ -482,6 +497,7 @@ final class IncidentControlsState extends State<IncidentControls> {
         : words.openedRange(range);
     Widget times(String shown) => _Below(
       width: _timesOpen && !_folded ? 344 * scale : null,
+      onOutside: valid ? closeTimes : null,
       box: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: 16 * scale,
@@ -511,6 +527,7 @@ final class IncidentControlsState extends State<IncidentControls> {
       focus: _textFocus,
       submit: _search,
       height: entry,
+      padding: widget.width <= _stackedWidth ? 8 * scale : inset,
       stacked: widget.width <= _stackedWidth,
       enabled: valid,
       solid: valid && _text.text.trim() != (q ?? ''),
@@ -578,7 +595,10 @@ final class IncidentControlsState extends State<IncidentControls> {
                       onPressed: _toggle,
                     ),
                     if (_open) ...[
-                      line(words.statusChoice, statusMenu),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: line(words.statusChoice, statusMenu),
+                      ),
                       line(words.severityChoice, severityMenu),
                       line(words.openedChoice, times(opened)),
                       if (_timesOpen)
@@ -967,6 +987,7 @@ final class _ChoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final tight = MediaQuery.sizeOf(context).width <= _stackedWidth * scale;
     return _Spoken(
       open: open,
       label: AppLocalizations.of(context).choice(name, spoken ?? shown),
@@ -978,7 +999,9 @@ final class _ChoiceButton extends StatelessWidget {
           active: active,
           open: open,
           height: height,
-          padding: EdgeInsets.only(left: 14 * scale, right: 11 * scale),
+          padding:
+              EdgeInsets.only(left: tight ? 9 : 14, right: tight ? 7 : 11) *
+              scale,
         ),
         child: ExcludeSemantics(
           child: Row(
@@ -986,7 +1009,7 @@ final class _ChoiceButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             spacing: 8 * scale,
             children: [
-              Flexible(child: Text(shown)),
+              Flexible(child: Text(shown, style: _digits)),
               const ConsoleGlyph(ConsoleSymbol.expand),
             ],
           ),
@@ -1004,6 +1027,7 @@ final class _SearchLine extends StatelessWidget {
     required this.focus,
     required this.submit,
     required this.height,
+    required this.padding,
     required this.stacked,
     required this.enabled,
     required this.solid,
@@ -1015,6 +1039,9 @@ final class _SearchLine extends StatelessWidget {
   final TextEditingController text;
   final FocusNode focus, submit;
   final double height;
+
+  /// The space at both sides of the word on the button.
+  final double padding;
   final bool stacked, enabled, solid;
   final String? error;
   final VoidCallback onChanged, onSubmitted, onClear;
@@ -1120,7 +1147,9 @@ final class _SearchLine extends StatelessWidget {
                   child: Text(
                     error ?? words.searchPrivacy,
                     style: theme.bodySmall!.copyWith(
-                      color: colors.ink,
+                      color: error == null
+                          ? colors.ink
+                          : colors.severity('critical'),
                       fontWeight: error == null ? null : FontWeight.w600,
                     ),
                   ),
@@ -1136,7 +1165,7 @@ final class _SearchLine extends StatelessWidget {
           focus: submit,
           solid: solid,
           height: height,
-          padding: (stacked ? 8 : 13) * scale,
+          padding: padding,
           onPressed: enabled ? onSubmitted : null,
         ),
       ],
@@ -1163,19 +1192,46 @@ final class _Submit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
-    final style = _choiceStyle(
-      colors,
-      active: false,
-      height: height,
-      padding: EdgeInsets.symmetric(horizontal: padding),
-    );
+    final ring = consoleFocusRing(colors.link);
+    final style =
+        _choiceStyle(
+          colors,
+          active: false,
+          height: height,
+          padding: EdgeInsets.symmetric(horizontal: padding),
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(
+              color: solid
+                  ? colors.action
+                  : states.contains(WidgetState.disabled)
+                  ? colors.line
+                  : colors.lineStrong,
+            ),
+          ),
+          // The ring lies outside, with a gap.
+          backgroundBuilder: (context, states, child) => DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              border: switch (ring.resolve(states)) {
+                final side? => Border.fromBorderSide(
+                  side.copyWith(strokeAlign: 3),
+                ),
+                null => null,
+              },
+            ),
+            child: child,
+          ),
+        );
     return OutlinedButton(
       focusNode: focus,
+      // A background builder would otherwise cut the ring off.
+      clipBehavior: Clip.none,
       onPressed: onPressed,
       style: solid
           ? style.copyWith(
               foregroundColor: WidgetStatePropertyAll(colors.actionInk),
-              side: consoleFocusRing(colors.ink),
               backgroundColor: WidgetStateProperty.resolveWith(
                 (states) => states.contains(WidgetState.hovered)
                     ? colors.actionHover
@@ -1195,11 +1251,15 @@ final class _Below extends StatefulWidget {
     required this.box,
     required this.child,
     this.shrinks = false,
+    this.onOutside,
   });
 
   /// The width of [box], or null while it is closed.
   final double? width;
   final Widget box, child;
+
+  /// Called on a press outside an open [box] and [child].
+  final VoidCallback? onOutside;
 
   /// Whether [box] may be narrower than [width].
   final bool shrinks;
@@ -1217,7 +1277,13 @@ final class _BelowState extends State<_Below> {
     controller: _portal,
     overlayChildBuilder: (context, layout) {
       final wanted = widget.width;
-      if (wanted == null) return const SizedBox.shrink();
+      // The overlay has a speech node as large as the page. A browser would send
+      // a click to it instead of the field below, which then loses the keyboard.
+      Widget clear(Widget box) => Semantics(
+        hitTestBehavior: SemanticsHitTestBehavior.transparent,
+        child: box,
+      );
+      if (wanted == null) return clear(const SizedBox.shrink());
       final colors = ConsoleColors.of(context);
       final place = MatrixUtils.transformRect(
         layout.childPaintTransform,
@@ -1230,36 +1296,45 @@ final class _BelowState extends State<_Below> {
           ? math.max(15.0, place.right + 1 - width)
           : place.left - 1;
       final top = place.bottom + 3;
-      return Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: top,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: widget.shrinks ? 0 : width,
-                maxWidth: width,
-                maxHeight: math.max(120, page.height - top - 8),
-              ),
-              child: Material(
-                color: colors.surface,
-                shape: _MenuShape(
-                  _shadow(colors),
-                  side: BorderSide(color: colors.line),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(1),
-                  child: widget.box,
+      return clear(
+        Stack(
+          children: [
+            Positioned(
+              left: left,
+              top: top,
+              child: TapRegion(
+                groupId: this,
+                onTapOutside: (_) => widget.onOutside?.call(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: widget.shrinks ? 0 : width,
+                    maxWidth: width,
+                    maxHeight: math.max(120, page.height - top - 8),
+                  ),
+                  child: Material(
+                    color: colors.surface,
+                    shape: _MenuShape(
+                      _shadow(colors),
+                      side: BorderSide(color: colors.line),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(1),
+                      child: widget.box,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     },
-    child: widget.child,
+    child: TapRegion(groupId: this, child: widget.child),
   );
 }
+
+/// Gives the digits on a button one width, as in the rest of the page.
+const _digits = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
 
 /// The colors of a choice. Only one that is not the default has a fill.
 ButtonStyle _choiceStyle(
@@ -1323,13 +1398,13 @@ final class _Disclosure extends StatelessWidget {
           quarterTurns: open ? 2 : 0,
           child: const ConsoleGlyph(ConsoleSymbol.expand),
         ),
-        Text(title),
+        Text(title, style: _digits),
       ],
     );
     final values = Text(
       summary,
       textAlign: stacked ? TextAlign.left : TextAlign.right,
-      style: TextStyle(
+      style: _digits.copyWith(
         fontWeight: FontWeight.w400,
         color: active ? null : colors.muted,
       ),

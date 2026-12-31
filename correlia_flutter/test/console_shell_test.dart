@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show SemanticsValidationResult, Tristate;
+import 'dart:ui'
+    show SemanticsHitTestBehavior, SemanticsValidationResult, Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
@@ -2981,7 +2982,12 @@ void main() {
       '/incidents?severity=critical&q=db',
     );
     expectStatus('Opening times are not applied yet.');
+    // The press outside closed the box and kept what was typed in it.
+    expect(spokenField('From'), findsNothing);
     await enter(tester, 'Search incidents', 'dbx');
+    await tapOn(tester, openingButton());
+    expect(find.bySemanticsLabel('Opening time'), findsOneWidget);
+    expect(typed(tester, 'From'), '2026-12-30 14:05');
     await press(tester, 'Apply');
     await tester.pumpAndSettle();
     final ranged = choices(
@@ -3038,6 +3044,33 @@ void main() {
     await tapOn(tester, openingButton());
     expect(typed(tester, 'From'), isEmpty);
     expectStatus(null);
+  });
+
+  testWidgets('SG12 a click reaches the field under its open note', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await start(tester, path: '/incidents', clock: () => reader);
+    await tester.pumpAndSettle();
+    await tapOn(tester, spokenField('Search incidents'));
+    // A browser gives a click to the topmost speech node that takes one.
+    final page = tester.getSemantics(find.byType(CorreliaApp));
+    final covers = <SemanticsNode>[];
+    bool visit(SemanticsNode node) {
+      if (node.childrenCount == 0 && node.rect.size == page.rect.size) {
+        covers.add(node);
+      }
+      node.visitChildren(visit);
+      return true;
+    }
+
+    visit(page);
+    expect(covers, isNotEmpty);
+    expect(
+      covers.map((node) => node.getSemanticsData().hitTestBehavior),
+      everyElement(SemanticsHitTestBehavior.transparent),
+    );
+    semantics.dispose();
   });
 
   testWidgets('SG12 history and leaving drop what was typed', (tester) async {
@@ -3262,6 +3295,22 @@ void main() {
     );
     expect(find.text('Opened 30\u00a0Dec\u00a014:05 to 14:10'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('SG13 a short phone shows the error of a time', (tester) async {
+    await useRealFont(tester);
+    tester.view.physicalSize = const Size(390, 420);
+    await start(tester, path: '/incidents', clock: () => reader);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Filters')));
+    await tapOn(tester, openingButton());
+    await enter(tester, 'From', '14:10');
+    await enter(tester, 'Before', '14:05');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    // The help below the error shows too.
+    final help = find.textContaining('A time without a date means today.');
+    expect(tester.getRect(help).bottom, lessThan(420));
   });
 
   testWidgets('IQ6 No partial parse', (tester) async {

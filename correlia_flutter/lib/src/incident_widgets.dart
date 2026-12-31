@@ -342,10 +342,14 @@ final class _IncidentCells extends StatelessWidget {
     required this.width,
     required this.cells,
     this.headings = false,
+    this.explained = false,
   });
   final double width;
   final List<Widget> cells;
   final bool headings;
+
+  /// Whether a third line, the reason for a match, spreads the other two.
+  final bool explained;
   @override
   Widget build(BuildContext context) {
     final scale = (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
@@ -358,7 +362,9 @@ final class _IncidentCells extends StatelessWidget {
       children: [
         for (final index in [first, second])
           ConstrainedBox(
-            constraints: BoxConstraints(minHeight: 22.5 * scale),
+            constraints: BoxConstraints(
+              minHeight: (explained ? 28.0 : 22.5) * scale,
+            ),
             child: Align(
               alignment: trailing
                   ? Alignment.centerRight
@@ -780,6 +786,7 @@ final class IncidentRow extends StatelessWidget {
                 ),
                 child: _IncidentCells(
                   width: width,
+                  explained: reason != null,
                   cells: [
                     arrow,
                     Align(

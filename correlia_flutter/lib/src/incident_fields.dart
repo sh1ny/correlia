@@ -23,8 +23,6 @@ extension OpeningTimeWords on AppLocalizations {
   ) {
     final today = times.clock(now.toUtc()).wall;
     DateTime wall(OpeningTime time) => times.clock(time.second).wall;
-    bool sameDay(DateTime a, DateTime b) =>
-        (a.year, a.month, a.day) == (b.year, b.month, b.day);
     String say(OpeningTime time, {required bool withDay}) {
       final at = wall(time);
       return [
@@ -35,14 +33,15 @@ extension OpeningTimeWords on AppLocalizations {
       ].join(' ').replaceAll(' ', '\u00a0');
     }
 
-    bool away(OpeningTime time) => !sameDay(wall(time), today);
+    bool away(OpeningTime time) => !DateUtils.isSameDay(wall(time), today);
     return switch ((from, until)) {
       (final from?, final until?) => rangeBetween(
         say(from, withDay: away(from)),
         say(
           until,
           withDay:
-              (away(from) || away(until)) && !sameDay(wall(from), wall(until)),
+              (away(from) || away(until)) &&
+              !DateUtils.isSameDay(wall(from), wall(until)),
         ),
       ),
       (final from?, _) => rangeFrom(say(from, withDay: away(from))),
@@ -175,7 +174,10 @@ final class ConsoleInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
-    final text = Theme.of(context).textTheme.bodyMedium!;
+    // Digits keep their own widths here, so that an exact time fits.
+    final text = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.copyWith(fontFeatures: const []);
     final line = MediaQuery.textScalerOf(context).scale(20);
     return ListenableBuilder(
       listenable: focusNode,
@@ -404,18 +406,23 @@ final class OpeningTimeForm extends StatelessWidget {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        end(from, words.timeFrom),
-        end(until, words.timeBefore),
-        Padding(
-          padding: margin,
-          child: ExcludeSemantics(child: Text(help, style: small)),
-        ),
-        Wrap(spacing: 8 * scale, runSpacing: 8, children: [apply, ?remove]),
-      ],
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: words.openedName,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          end(from, words.timeFrom),
+          end(until, words.timeBefore),
+          Padding(
+            padding: margin,
+            child: ExcludeSemantics(child: Text(help, style: small)),
+          ),
+          Wrap(spacing: 8 * scale, runSpacing: 8, children: [apply, ?remove]),
+        ],
+      ),
     );
   }
 }
@@ -452,10 +459,14 @@ final class _Moment extends StatelessWidget {
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.standard,
                   splashRadius: 12,
-                  fillColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? colors.action
-                        : colors.lineStrong,
+                  innerRadius: const WidgetStatePropertyAll(5),
+                  fillColor: WidgetStatePropertyAll(colors.action),
+                  side: WidgetStateBorderSide.resolveWith(
+                    (states) => BorderSide(
+                      color: states.contains(WidgetState.selected)
+                          ? colors.action
+                          : colors.lineStrong,
+                    ),
                   ),
                 ),
               ),
