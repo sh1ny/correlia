@@ -356,7 +356,7 @@ void main() {
     final codes = File(code);
     await chromium.signIn(codes);
     // A headless window is narrow, so the links are in the menu.
-    await chromium.click('[role=button]', 'Open navigation');
+    await chromium.openMenu();
     await chromium.click('a[href="/alerts"]', 'Alerts');
     for (final row in [
       'Demo checkout latency',
@@ -856,10 +856,31 @@ final class _Chrome {
     _codeOnScreen = true;
     await fill('Code', codes.readAsStringSync().trim());
     await click('[role=button]', 'Sign in');
-    await click('[role=button]', 'Open navigation');
+    await openMenu();
     await shows('Signed in as $demoViewer');
     _codeOnScreen = false;
     await click('[role=button]', 'Close navigation');
+  }
+
+  /// Opens the navigation menu and waits until it has stopped moving.
+  ///
+  /// A visible menu label can still move. The full-width drawer's trailing edge
+  /// must reach the window's edge before anything in the menu is measured.
+  Future<void> openMenu() async {
+    await click('[role=button]', 'Open navigation');
+    await _watch.until('the navigation menu to open fully', () async {
+      // Keeps the names in a failure report current.
+      await rendered('Close navigation');
+      return await _evaluate('''
+        (() => {
+          const box = ${_named('[role=button]', 'Close navigation')}
+            ?.getBoundingClientRect();
+          return !!box && box.width > 0 && box.height > 0 &&
+            Math.round(box.right) === window.innerWidth;
+        })()
+      ''') ==
+          true;
+    });
   }
 
   /// Types [text] into the field with [label].
@@ -905,11 +926,7 @@ final class _Chrome {
       await rendered(name);
       final found = await _evaluate('''
         (() => {
-          const named = Array.from(
-            document.querySelectorAll(${jsonEncode(selector)})
-          ).find((element) => (
-            element.getAttribute('aria-label') ?? element.textContent
-          ).trim().startsWith(${jsonEncode(name)}));
+          const named = ${_named(selector, name)};
           if (!named) return null;
           const box = named.getBoundingClientRect();
           return [box.x + box.width / 2, box.y + box.height / 2];
@@ -920,6 +937,15 @@ final class _Chrome {
     });
     return centre!;
   }
+
+  /// The script for the first [selector] match whose name starts with [name].
+  static String _named(String selector, String name) =>
+      '''
+    Array.from(
+      document.querySelectorAll(${jsonEncode(selector)})
+    ).find((element) => (
+      element.getAttribute('aria-label') ?? element.textContent
+    ).trim().startsWith(${jsonEncode(name)}))''';
 
   Future<Object?> _evaluate(String expression) async {
     final reply = await _call('Runtime.evaluate', {
