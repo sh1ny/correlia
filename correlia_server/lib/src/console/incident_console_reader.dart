@@ -9,6 +9,7 @@ import '../feed/source_names.dart';
 import '../generated/protocol.dart';
 import '../people/team_access.dart';
 import 'incident_read_budget.dart';
+import 'incident_search.dart';
 
 const _tenant = 'default';
 const _windowLimit = 500;
@@ -190,43 +191,82 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       .error => const ['critical', 'error'],
       .warning => const ['critical', 'error', 'warning'],
     };
+    final search = IncidentSearch.of(query);
+    // Seconds and nanoseconds as stored. The displayed time is less exact.
+    final bounds = [
+      if (search.from != null)
+        ' AND (i.opened_seconds,i.opened_nanos)>=(@fromSeconds,@fromNanos)',
+      if (search.until != null)
+        ' AND (i.opened_seconds,i.opened_nanos)<(@untilSeconds,@untilNanos)',
+    ].join();
+    final restricted = levels != null || bounds.isNotEmpty;
     const crossedOpen = "i.crossed_version IS NOT NULL AND i.status='open'";
     const crossedEnded = "i.crossed_version IS NOT NULL AND i.status<>'open'";
     // An open incident matches by its current severity, an ended one by its peak.
-    String matching(String crossed, String severity) => levels == null
-        ? crossed
-        : '$crossed AND i.$severity=ANY(@levels::text[])';
+    String matching(String crossed, String severity) =>
+        '$crossed${levels == null ? '' : ' AND i.$severity=ANY(@levels::text[])'}$bounds';
     final openMatch = matching(crossedOpen, 'current_severity');
     final endedMatch = matching(crossedEnded, 'peak_severity');
     final parameters = {
       'tenant': _tenant,
       'levels': ?levels,
+      if (search.from case final from?) ...{
+        'fromSeconds': from.seconds,
+        'fromNanos': from.nanos,
+      },
+      if (search.until case final until?) ...{
+        'untilSeconds': until.seconds,
+        'untilNanos': until.nanos,
+      },
       ...scope.parameters,
     };
-    final counts = (await _sql.query(
-      '''
+    const newest = 'i.opened_seconds DESC,i.opened_nanos DESC';
+    final (join, order) = switch (query?.sort ?? .severity) {
+      .severity => ('', '$_severityOrder,$newest'),
+      .newest => ('', newest),
+      .changed => (_joinLatest, _latestFirst),
+    };
+    // The text path finds every count and place with one statement.
+    final found = search.text == null
+        ? null
+        : await _sql.query(
+            _search(
+              readable: readable,
+              candidate: switch (status) {
+                .all => '($openMatch) OR ($endedMatch)',
+                .open => openMatch,
+                .ended => endedMatch,
+              },
+              open: crossedOpen,
+              ended: crossedEnded,
+              join: join,
+              order: order,
+            ),
+            {...parameters, 'text': search.text},
+          );
+    final counts =
+        found?.first ??
+        (await _sql.query(
+          '''
       SELECT count(*) FILTER(WHERE $crossedOpen),
         count(*) FILTER(WHERE $crossedEnded),
         count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='open'),
         count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='resolved')
-        ${levels == null ? '' : ''',
+        ${!restricted ? '' : ''',
         count(*) FILTER(WHERE $openMatch),
         count(*) FILTER(WHERE $endedMatch)'''}
       FROM incidents i CROSS JOIN $readable i.tenant=@tenant
     ''',
-      parameters,
-    )).single;
-    final matched = levels == null ? 0 : 4;
+          parameters,
+        )).single;
+    final matched = restricted || found != null ? 4 : 0;
     final matchedOpen = status == .ended ? 0 : counts[matched] as int;
     final matchedEnded = status == .open ? 0 : counts[matched + 1] as int;
-    final ordered = <int>[];
-    if (matchedOpen != 0) {
-      const newest = 'i.opened_seconds DESC,i.opened_nanos DESC';
-      final (join, order) = switch (query?.sort ?? .severity) {
-        .severity => ('', '$_severityOrder,$newest'),
-        .newest => ('', newest),
-        .changed => (_joinLatest, _latestFirst),
-      };
+    final ordered = <int>[
+      for (final row in found ?? const <DatabaseResultRow>[])
+        if (row[6] case final int id) id,
+    ];
+    if (found == null && matchedOpen != 0) {
       final open = await _sql.query('''
         SELECT i.id FROM incidents i $join CROSS JOIN $readable
           i.tenant=@tenant AND $openMatch
@@ -235,7 +275,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       ordered.addAll(open.map((r) => r[0] as int));
     }
     final take = _windowLimit - ordered.length;
-    if (take != 0 && matchedEnded != 0) {
+    if (found == null && take != 0 && matchedEnded != 0) {
       final ended = await _sql.query(
         '''
         SELECT i.id FROM incidents i $_joinLatest
@@ -347,10 +387,70 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         hasRules: active.isNotEmpty,
         cursor: cursor.encode(),
         accessStamp: scope.accessStamp,
+        summaryMatches: {
+          for (final row in found ?? const <DatabaseResultRow>[])
+            if (row[7] case final bool current) '${row[6]}': current,
+        },
       ),
       current,
     );
   }
+}
+
+/// Selects the four unfiltered totals, both match totals and the window in its
+/// order. Each row ends with an ID and, for a match by an alert's summary
+/// alone, whether that alert is a current one.
+///
+/// Every step reads only what the step before it left, first the incidents
+/// that the person may read. So a hidden match changes nothing here.
+String _search({
+  required String readable,
+  required String candidate,
+  required String open,
+  required String ended,
+  required String join,
+  required String order,
+}) {
+  String has(String value) => 'strpos(lower($value),lower(@text))>0';
+  return '''
+WITH readable AS MATERIALIZED (
+  SELECT i.id,i.rule_id,i.owner_ref,i.display_parts,i.status,i.crossed_version,
+    i.current_severity,i.peak_severity,i.opened_seconds,i.opened_nanos
+  FROM incidents i CROSS JOIN $readable i.tenant=@tenant
+), candidates AS MATERIALIZED (
+  SELECT i.id,i.status,i.current_severity,i.opened_seconds,i.opened_nanos,
+    ${has('i.id::text')} OR ${has('i.rule_id')}
+      OR COALESCE(${has('COALESCE(owner.email,i.owner_ref)')},false)
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(i.display_parts) part
+        WHERE ${has("part->>'value'")}) AS direct
+  FROM readable i LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref
+  WHERE $candidate
+), summaries AS (
+  SELECT m.incident_id,bool_or(m.active) AS current
+  FROM candidates i JOIN incident_alerts m ON m.incident_id=i.id
+  JOIN alerts a ON a.id=m.alert_id
+  WHERE NOT i.direct AND ${has('a.summary')} GROUP BY m.incident_id
+), matches AS MATERIALIZED (
+  SELECT i.*,s.current FROM candidates i LEFT JOIN summaries s ON s.incident_id=i.id
+  WHERE i.direct OR s.current IS NOT NULL
+), totals AS (
+  SELECT count(*) FILTER(WHERE $open),count(*) FILTER(WHERE $ended),
+    count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='open'),
+    count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='resolved'),
+    (SELECT count(*) FROM matches WHERE status='open'),
+    (SELECT count(*) FROM matches WHERE status<>'open')
+  FROM readable i
+), first AS MATERIALIZED (
+  SELECT i.id,i.current,row_number() OVER (ORDER BY $order,i.id) AS place
+  FROM matches i $join WHERE i.status='open' ORDER BY place LIMIT $_windowLimit
+), last AS (
+  SELECT i.id,i.current,$_windowLimit+row_number() OVER (ORDER BY $_latestFirst,i.id) AS place
+  FROM matches i $_joinLatest WHERE i.status<>'open'
+  ORDER BY place LIMIT $_windowLimit-(SELECT count(*) FROM first)
+)
+SELECT totals.*,w.id,w.current FROM totals
+LEFT JOIN (SELECT * FROM first UNION ALL SELECT * FROM last) w ON true
+ORDER BY w.place''';
 }
 
 String? _decimal(Object? id) => id == null ? null : '$id';

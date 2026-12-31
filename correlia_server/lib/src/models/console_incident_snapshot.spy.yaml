@@ -12,3 +12,7 @@ fields:
   hasRules: bool
   cursor: String
   accessStamp: String
+  ### The returned incidents that match by an alert summary alone, by number.
+  ### True for a current alert and false for a past one. Null from an older
+  ### server, which ignores the text and the opening times of a query.
+  summaryMatches: Map<String, bool>?

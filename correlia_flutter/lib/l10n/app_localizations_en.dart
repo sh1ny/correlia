@@ -157,7 +157,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get listChoices => 'Filters and order';
+  String get listChoices => 'Search, filters and order';
 
   @override
   String choice(String name, String value) {
@@ -236,4 +236,182 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get searchName => 'Search incidents';
+
+  @override
+  String get searchHint => 'Number, rule, host, owner or alert';
+
+  @override
+  String get search => 'Search';
+
+  @override
+  String get clearSearch => 'Clear search';
+
+  @override
+  String get searchPrivacy =>
+      'Search text stays in browser history and shared links. Do not enter secrets.';
+
+  @override
+  String searchLong(int count) {
+    return 'Use at most 128 characters. This text has $count.';
+  }
+
+  @override
+  String get searchControl =>
+      'Remove the control characters, for example a tab.';
+
+  @override
+  String get pendingSearch => 'Search is not applied yet.';
+
+  @override
+  String get pendingTimes => 'Opening times are not applied yet.';
+
+  @override
+  String get pendingBoth => 'Search and opening times are not applied yet.';
+
+  @override
+  String stillUsesText(String text) {
+    return 'The list still uses \"$text\".';
+  }
+
+  @override
+  String stillUsesTimes(String range) {
+    return 'The list still uses opening times $range.';
+  }
+
+  @override
+  String stillUsesBoth(String text, String range) {
+    return 'The list still uses \"$text\" and opening times $range.';
+  }
+
+  @override
+  String get openedChoice => 'Opened';
+
+  @override
+  String get openedName => 'Opening time';
+
+  @override
+  String get openedAny => 'Any opening time';
+
+  @override
+  String get openedAnySpoken => 'any';
+
+  @override
+  String openedRange(String range) {
+    return 'Opened $range';
+  }
+
+  @override
+  String get openedShort => 'Opening times set';
+
+  @override
+  String rangeBetween(String from, String until) {
+    return '$from to $until';
+  }
+
+  @override
+  String rangeFrom(String time) {
+    return 'from $time';
+  }
+
+  @override
+  String rangeBefore(String time) {
+    return 'before $time';
+  }
+
+  @override
+  String dayOfYear(DateTime day) {
+    final intl.DateFormat dayDateFormat = intl.DateFormat('d MMM', localeName);
+    final String dayString = dayDateFormat.format(day);
+
+    return '$dayString';
+  }
+
+  @override
+  String dayWithYear(DateTime day) {
+    final intl.DateFormat dayDateFormat = intl.DateFormat(
+      'd MMM y',
+      localeName,
+    );
+    final String dayString = dayDateFormat.format(day);
+
+    return '$dayString';
+  }
+
+  @override
+  String fullDay(DateTime day) {
+    final intl.DateFormat dayDateFormat = intl.DateFormat(
+      'd MMMM y',
+      localeName,
+    );
+    final String dayString = dayDateFormat.format(day);
+
+    return '$dayString';
+  }
+
+  @override
+  String timeOnDay(String time, String day) {
+    return '$time on $day';
+  }
+
+  @override
+  String get timeFrom => 'From';
+
+  @override
+  String get timeBefore => 'Before';
+
+  @override
+  String timeHelp(String example) {
+    return 'Your local time, for example $example. A time without a date means today.';
+  }
+
+  @override
+  String timeWrong(String example) {
+    return 'Enter a real date and time, for example $example.';
+  }
+
+  @override
+  String timeSkipped(String time, String from, String until) {
+    return 'The clocks skipped $time. Enter a time before $from or from $until.';
+  }
+
+  @override
+  String timeTwice(String time, String day) {
+    return '$time came twice on $day. Which one?';
+  }
+
+  @override
+  String timeFirst(String zone) {
+    return 'First, $zone';
+  }
+
+  @override
+  String timeSecond(String zone) {
+    return 'Second, $zone';
+  }
+
+  @override
+  String timeChoose(String time) {
+    return 'Choose the first or the second $time.';
+  }
+
+  @override
+  String get timeOrder => 'Before must be later than From.';
+
+  @override
+  String get applyTimes => 'Apply';
+
+  @override
+  String get removeTimes => 'Remove times';
+
+  @override
+  String get correctTime => 'Correct the opening time';
+
+  @override
+  String get foundInCurrent => 'Found in a current alert';
+
+  @override
+  String get foundInPast => 'Found in a past alert';
 }

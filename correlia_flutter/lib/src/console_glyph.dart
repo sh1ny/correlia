@@ -12,6 +12,7 @@ enum ConsoleSymbol {
   live,
   connecting,
   search,
+  remove,
   sourceLink,
   split,
   reopen,
@@ -121,6 +122,9 @@ final class _GlyphPainter extends CustomPainter {
       case ConsoleSymbol.search:
         canvas.drawCircle(const Offset(6.7, 6.7), 4.2, pen);
         canvas.drawLine(const Offset(9.8, 9.8), const Offset(13, 13), pen);
+      case ConsoleSymbol.remove:
+        canvas.drawLine(const Offset(4, 4), const Offset(12, 12), pen);
+        canvas.drawLine(const Offset(12, 4), const Offset(4, 12), pen);
       case ConsoleSymbol.sourceLink:
         trace(const [
           Offset(6, 4),

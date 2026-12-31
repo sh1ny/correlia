@@ -23,12 +23,18 @@ abstract class ConsoleIncidentQuery
     required this.status,
     required this.severity,
     required this.sort,
+    this.q,
+    this.from,
+    this.until,
   });
 
   const factory ConsoleIncidentQuery({
     required _iejdwitu.ConsoleIncidentStatus status,
     required _iscc2moz.ConsoleIncidentSeverity severity,
     required _i332b0px.ConsoleIncidentSort sort,
+    String? q,
+    String? from,
+    String? until,
   }) = _ConsoleIncidentQueryImpl;
 
   factory ConsoleIncidentQuery.fromJson(
@@ -44,6 +50,9 @@ abstract class ConsoleIncidentQuery
       sort: _i332b0px.ConsoleIncidentSort.fromJson(
         (jsonSerialization['sort'] as String),
       ),
+      q: jsonSerialization['q'] as String?,
+      from: jsonSerialization['from'] as String?,
+      until: jsonSerialization['until'] as String?,
     );
   }
 
@@ -56,6 +65,15 @@ abstract class ConsoleIncidentQuery
   /// The order of the open matches.
   final _i332b0px.ConsoleIncidentSort sort;
 
+  /// Literal text that a match contains. Null for no restriction.
+  final String? q;
+
+  /// The first opening instant that matches, with an offset or Z.
+  final String? from;
+
+  /// The instant before which a match opened, with an offset or Z.
+  final String? until;
+
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -63,6 +81,9 @@ abstract class ConsoleIncidentQuery
     _iejdwitu.ConsoleIncidentStatus? status,
     _iscc2moz.ConsoleIncidentSeverity? severity,
     _i332b0px.ConsoleIncidentSort? sort,
+    String? q,
+    String? from,
+    String? until,
   });
   @override
   bool operator ==(Object other) {
@@ -86,7 +107,22 @@ abstract class ConsoleIncidentQuery
                   other.sort,
                   sort,
                 ) ||
-                other.sort == sort);
+                other.sort == sort) &&
+            (identical(
+                  other.q,
+                  q,
+                ) ||
+                other.q == q) &&
+            (identical(
+                  other.from,
+                  from,
+                ) ||
+                other.from == from) &&
+            (identical(
+                  other.until,
+                  until,
+                ) ||
+                other.until == until);
   }
 
   @override
@@ -96,6 +132,9 @@ abstract class ConsoleIncidentQuery
       status,
       severity,
       sort,
+      q,
+      from,
+      until,
     );
   }
 
@@ -106,6 +145,9 @@ abstract class ConsoleIncidentQuery
       'status': status.toJson(),
       'severity': severity.toJson(),
       'sort': sort.toJson(),
+      if (q != null) 'q': q,
+      if (from != null) 'from': from,
+      if (until != null) 'until': until,
     };
   }
 
@@ -116,6 +158,9 @@ abstract class ConsoleIncidentQuery
       'status': status.toJson(),
       'severity': severity.toJson(),
       'sort': sort.toJson(),
+      if (q != null) 'q': q,
+      if (from != null) 'from': from,
+      if (until != null) 'until': until,
     };
   }
 
@@ -125,15 +170,23 @@ abstract class ConsoleIncidentQuery
   }
 }
 
+class _Undefined {}
+
 class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
   const _ConsoleIncidentQueryImpl({
     required _iejdwitu.ConsoleIncidentStatus status,
     required _iscc2moz.ConsoleIncidentSeverity severity,
     required _i332b0px.ConsoleIncidentSort sort,
+    String? q,
+    String? from,
+    String? until,
   }) : super._(
          status: status,
          severity: severity,
          sort: sort,
+         q: q,
+         from: from,
+         until: until,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
@@ -144,11 +197,17 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
     _iejdwitu.ConsoleIncidentStatus? status,
     _iscc2moz.ConsoleIncidentSeverity? severity,
     _i332b0px.ConsoleIncidentSort? sort,
+    Object? q = _Undefined,
+    Object? from = _Undefined,
+    Object? until = _Undefined,
   }) {
     return ConsoleIncidentQuery(
       status: status ?? this.status,
       severity: severity ?? this.severity,
       sort: sort ?? this.sort,
+      q: q is String? ? q : this.q,
+      from: from is String? ? from : this.from,
+      until: until is String? ? until : this.until,
     );
   }
 }

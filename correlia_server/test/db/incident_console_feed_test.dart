@@ -3,11 +3,13 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/console/incident_console_reader.dart';
 import 'package:correlia_server/src/console/incident_member_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
+import 'package:correlia_server/src/console/incident_search.dart';
 import 'package:correlia_server/src/feed/feed_cursor.dart';
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
@@ -23,6 +25,29 @@ import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/source_names.dart';
 import '../support/team_fixture.dart';
+
+/// The shared cases of raw text, instants and ranges.
+Map<String, List<Map<String, Object?>>> searchCases() => {
+  for (final MapEntry(:key, :value)
+      in (jsonDecode(
+                File('test/fixtures/incident_search.json').readAsStringSync(),
+              )
+              as Map<String, Object?>)
+          .entries)
+    key: [
+      for (final row in value! as List<Object?>) row! as Map<String, Object?>,
+    ],
+};
+
+/// The code that refuses [query], or null when it is valid.
+String? refusal(ConsoleIncidentQuery query) {
+  try {
+    IncidentSearch.of(query);
+    return null;
+  } on IncidentConsoleException catch (error) {
+    return error.code;
+  }
+}
 
 void main() {
   withServerpod(
@@ -237,6 +262,22 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
       ]) =>
           ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
 
+      ConsoleIncidentQuery search(
+        String? text, {
+        String? from,
+        String? until,
+        ConsoleIncidentStatus status = .all,
+        ConsoleIncidentSeverity severity = .any,
+        ConsoleIncidentSort sort = .severity,
+      }) => ConsoleIncidentQuery(
+        status: status,
+        severity: severity,
+        sort: sort,
+        q: text,
+        from: from,
+        until: until,
+      );
+
       /// The open and ended matches after the four totals.
       (int, int, int, int, int?, int?) counts(ConsoleIncidentSnapshot s) => (
         s.openTotal,
@@ -252,17 +293,18 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
           session.db.unsafeExecute(
             '''
 WITH given AS (SELECT * FROM jsonb_to_recordset(@rows::jsonb) AS g(id bigint,tenant text,
-  status text,hidden boolean,severity text,peak text,opened bigint,nanos int,changed int,team text)
+  status text,hidden boolean,severity text,peak text,opened bigint,nanos int,changed int,team text,
+  rule text,owner text,parts jsonb)
 ), team AS (INSERT INTO team SELECT DISTINCT team,team FROM given WHERE team IS NOT NULL
   ON CONFLICT DO NOTHING), added AS (
   INSERT INTO incidents(id,tenant,rule_id,group_digest,lock_key,display_parts,status,
     admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,
     reopen_seconds,version,crossed_version,crossed_seconds,crossed_nanos,current_severity,
-    peak_severity,created_at,updated_at,team_id)
-  SELECT id,COALESCE(tenant,'default'),'r',id::text,id,'[]',COALESCE(status,'open'),true,
+    peak_severity,created_at,updated_at,team_id,owner_ref)
+  SELECT id,COALESCE(tenant,'default'),COALESCE(rule,'r'),id::text,id,COALESCE(parts,'[]'),COALESCE(status,'open'),true,
     COALESCE(opened,0),COALESCE(nanos,0),'legacy','observations',1,0,1,
     CASE WHEN hidden THEN NULL ELSE 1 END,CASE WHEN hidden THEN NULL ELSE 0 END,
-    CASE WHEN hidden THEN NULL ELSE 0 END,severity,peak,@time,@time,team FROM given)
+    CASE WHEN hidden THEN NULL ELSE 0 END,severity,peak,@time,@time,team,owner FROM given)
 INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
 SELECT @time::timestamptz+changed*interval '1 second','incident',id,1,'opened','pipeline'
 FROM given WHERE changed IS NOT NULL''',
@@ -271,6 +313,39 @@ FROM given WHERE changed IS NOT NULL''',
               'time': h.now,
             }),
           );
+
+      /// Places an alert with [summary] in [incident], now or in the past.
+      Future<void> place(
+        int incident,
+        String summary, {
+        bool active = true,
+      }) async {
+        await session.db.unsafeExecute(
+          '''
+INSERT INTO incident_alerts(incident_id,alert_id,rule_id,active,severity,
+  first_joined_seconds,first_joined_nanos,last_joined_seconds,last_joined_nanos,
+  left_seconds,left_nanos,join_seq)
+SELECT id,@alert,rule_id,@active,'warning',0,0,0,0,CASE WHEN NOT @active THEN 1 END,
+  CASE WHEN NOT @active THEN 0 END,nextval('incident_join_seq')
+FROM incidents WHERE id=@incident''',
+          parameters: QueryParameters.named({
+            'incident': incident,
+            'alert': await h.alertId(summary),
+            'active': active,
+          }),
+        );
+      }
+
+      Map<String, Object?> part(
+        String? value, {
+        bool shortened = false,
+        String selector = 'labels.host',
+      }) => {
+        'selector': selector,
+        'value': value,
+        'truncated': shortened,
+        'digest': false,
+      };
 
       Future<int> activities() async =>
           (await h.rows('SELECT count(*) AS n FROM activity')).single['n']
@@ -538,6 +613,428 @@ FROM generate_series(1,50) n;
         expect(await statements(), one);
         await grant(viewer, 'blue', null);
         expect(await seen(viewer), alone);
+      });
+
+      test('SG2 Literal text and departed alerts', () async {
+        final alex = await PersonRow.db.insertRow(
+          session,
+          PersonRow(
+            authUserId: const Uuid().v4obj(),
+            email: 'alex@example.test',
+            role: .viewer,
+            active: false,
+          ),
+        );
+        await put([
+          {
+            'id': 1042,
+            'rule': 'disk-pressure',
+            'owner': 'person:${alex.id}',
+            'parts': [part('web-30'), part('KÖLN')],
+          },
+          {
+            'id': 2000,
+            'parts': [part('95XXfull')],
+          },
+          for (var n = 3500; n < 4000; n++) {'id': n, 'severity': 'critical'},
+        ]);
+        await place(1042, 'Disk 95%_full', active: false);
+        await place(1042, 'Pump 95%_full', active: false);
+        await place(1042, 'Pump low');
+        await place(2000, 'Pump high', active: false);
+        for (final (text, wanted) in <(String, Map<String, bool?>)>[
+          ('042', {'1042': null}),
+          (' PRESSURE ', {'1042': null}),
+          ('WEB-30', {'1042': null}),
+          ('alex@', {'1042': null}),
+          ('sk', {'1042': null}),
+          ('95%_FULL', {'1042': false}),
+          ('%_', {'1042': false}),
+          (r'\', {}),
+          ('pump', {'1042': true, '2000': false}),
+          ('absent', {}),
+        ]) {
+          for (final sort in ConsoleIncidentSort.values) {
+            final found = await snapshot(query: search(text, sort: sort));
+            expect(ids(found), wanted.keys, reason: text);
+            expect(
+              found.summaryMatches,
+              {...wanted}..removeWhere((_, current) => current == null),
+              reason: text,
+            );
+            expect(counts(found), (502, 0, 0, 0, wanted.length, 0));
+          }
+        }
+
+        // The database decides about letters outside A to Z.
+        final [folds as bool] = (await session.db.unsafeQuery(
+          "SELECT lower('KÖLN')='köln'",
+        )).single;
+        expect(ids(await snapshot(query: search('köln'))), [
+          if (folds) '1042',
+        ]);
+        expect(ids(await snapshot(query: search('KÖLN'))), ['1042']);
+        for (final (rule, lowered) in [('C', false), ('en_US.utf8', true)]) {
+          final [exists as bool] = (await session.db.unsafeQuery(
+            "SELECT EXISTS(SELECT 1 FROM pg_collation WHERE collname='$rule')",
+          )).single;
+          if (!exists) continue;
+          final [same as bool] = (await session.db.unsafeQuery(
+            '''SELECT strpos(lower('KÖLN' COLLATE "$rule"),'''
+            '''lower('köln' COLLATE "$rule"))>0''',
+          )).single;
+          expect(same, lowered, reason: rule);
+        }
+      });
+
+      test('SG3 A field is not a document', () async {
+        final owner = await person('sam');
+        await put([
+          {
+            'id': 11,
+            'team': 'blue',
+            'owner': 'person:${owner.id}',
+            'parts': [
+              part('north', selector: 'labels.site'),
+              part('south', shortened: true),
+              part(null),
+            ],
+          },
+          {'id': 12, 'status': 'closed', 'peak': 'error'},
+          {'id': 13, 'hidden': true},
+        ]);
+        await grant(viewer, 'blue', 'viewer');
+        await place(11, 'Fan stopped');
+        await place(13, 'Uncrossed');
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET group_namespace='secret-space',"
+          "closed_by='secret-closer'",
+        );
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET \"generatorUrl\"='http://secret-url.test'",
+        );
+        await activity(11, 2, 'secret-kind');
+        await session.db.unsafeExecute(
+          'INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body) '
+          "VALUES (11,1,'secret-author',now(),'secret-note')",
+        );
+        for (final text in [
+          'secret',
+          'labels',
+          'site',
+          'selector',
+          'value',
+          'false',
+          'blue',
+          'person:',
+          '${owner.id}',
+          'northsouth',
+          'north, ',
+          'south… (shortened)',
+          'uncrossed',
+          'test',
+        ]) {
+          final found = await snapshot(query: search(text));
+          // The displayed owner is an address under example.test.
+          expect(ids(found), text == 'test' ? ['11'] : isEmpty, reason: text);
+          expect(found.summaryMatches, isEmpty);
+          expect(counts(found), (1, 1, 1, 0, text == 'test' ? 1 : 0, 0));
+        }
+        expect((await snapshot(query: search('fan'))).summaryMatches, {
+          '11': true,
+        });
+
+        final cases = searchCases()['text']!;
+        for (final row in cases) {
+          final raw = '${row['raw']}' * (row['times'] as int? ?? 1);
+          final failure = row['text'] == null ? 'invalid_q' : null;
+          expect(refusal(search(raw)), failure, reason: jsonEncode(raw));
+        }
+        await put([
+          {
+            'id': 14,
+            'parts': [part('𝓐' * 128)],
+          },
+        ]);
+        expect(ids(await snapshot(query: search('𝓐' * 128))), ['14']);
+      });
+
+      test('SG4 Exact opening bounds', () async {
+        const middle = '2026-12-30T13:10:00Z';
+        final seconds = EventTimestamp.parse(middle).seconds;
+        await put([
+          for (final (id, second, nanos) in [
+            (1, seconds - 1, 999999999),
+            (2, seconds, 0),
+            (3, seconds, 1),
+          ]) ...[
+            {'id': id, 'severity': 'error', 'opened': second, 'nanos': nanos},
+            {
+              'id': id + 10,
+              'status': 'resolved',
+              'severity': 'info',
+              'peak': 'error',
+              'opened': second,
+              'nanos': nanos,
+              'changed': id,
+            },
+          ],
+        ]);
+        await session.db.unsafeExecute(
+          'UPDATE incidents SET reopened_seconds=0,reopened_nanos=0,'
+          'prior_resolved_seconds=0,prior_resolved_nanos=0,crossed_seconds=2',
+        );
+        for (final id in [1, 2, 3, 11, 12, 13]) {
+          await place(id, 'Same text $id');
+        }
+        const from = '2026-12-30T14:10:00+01:00';
+        for (final (from, until, open) in [
+          (from, null, [2, 3]),
+          (null, middle, [1]),
+          (from, '2026-12-30T13:10:00.000000001Z', [2]),
+          (from, '2026-12-30T13:10:00.000000002Z', [2, 3]),
+        ]) {
+          for (final text in [null, 'same']) {
+            for (final severity in <ConsoleIncidentSeverity>[.any, .error]) {
+              final found = await snapshot(
+                query: search(
+                  text,
+                  from: from,
+                  until: until,
+                  severity: severity,
+                  sort: .newest,
+                ),
+              );
+              expect(ids(found), [
+                for (final id in open.reversed) '$id',
+                for (final id in open.reversed) '${id + 10}',
+              ]);
+              expect(counts(found), (3, 3, 0, 0, open.length, open.length));
+              expect(found.summaryMatches, {
+                if (text != null)
+                  for (final id in open) ...{'$id': true, '${id + 10}': true},
+              });
+            }
+          }
+        }
+        for (final row in searchCases()['times']!) {
+          final raw = row['raw'] as String;
+          final bad = row['utc'] == null;
+          expect(
+            (
+              refusal(search(null, from: raw)),
+              refusal(search('a', until: raw)),
+            ),
+            bad ? ('invalid_from', 'invalid_until') : (null, null),
+            reason: raw,
+          );
+        }
+        for (final row in searchCases()['ranges']!) {
+          final range = search(
+            null,
+            from: row['from'] as String,
+            until: row['until'] as String,
+          );
+          expect(
+            refusal(range),
+            row['valid'] == true ? null : 'until_not_after_from',
+            reason: '$row',
+          );
+        }
+      });
+
+      test('SG7 A scoped window without an event', () async {
+        final fan = search('fan', from: '1970-01-01T00:00:00Z');
+        await put([
+          {'id': 1, 'severity': 'error', 'changed': 0},
+          {'id': 2, 'severity': 'warning', 'changed': 0},
+          {
+            'id': 3,
+            'parts': [part('fan-3')],
+          },
+          {'id': 4, 'hidden': true},
+        ]);
+        await place(1, 'Fan one');
+        await place(2, 'Two', active: false);
+        await place(3, 'Fan three');
+        await waitForSetupActivity();
+        final start = FeedCursor.parse((await snapshot(query: fan)).cursor);
+        Future<
+          (ConsoleIncidentSnapshot, ConsoleIncidentFeed, ConsoleIncidentFeed)
+        >
+        views(IncidentReadSql sql, FeedCursor from) async {
+          final reader = IncidentConsoleReader(sql, teamReader(viewer));
+          return (
+            await reader.snapshot(fan),
+            await reader.feed(from, 100, fan),
+            await reader.feed(from, 100),
+          );
+        }
+
+        final viewed = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          await sql.query('SELECT 1');
+          viewed.complete();
+          await release.future;
+          return views(sql, start);
+        });
+        try {
+          await viewed.future;
+          await session.db.unsafeExecute(
+            "UPDATE alerts SET summary=CASE summary WHEN 'Two' THEN 'Fan two' "
+            "ELSE 'One' END WHERE summary IN ('Two','Fan one')",
+          );
+        } finally {
+          release.complete();
+        }
+        for (final (view, rows, reasons) in [
+          (await held, ['3', '1'], {'1': true}),
+          (
+            await reader.run(session, (sql) => views(sql, start)),
+            ['3', '2'],
+            {'2': false},
+          ),
+        ]) {
+          final (list, page, plain) = view;
+          for (final window in [list, page.window]) {
+            expect(ids(window), unorderedEquals(rows));
+            expect(window.summaryMatches, reasons);
+            expect(counts(window), (3, 0, 1, 0, 2, 0));
+          }
+          expect(page.entries, isEmpty);
+          expect(plain.window.summaryMatches, isEmpty);
+          expect(totals(plain.window), totals(page.window));
+          expect(
+            page.window.rows.map((row) => row.version),
+            everyElement('1'),
+          );
+        }
+
+        // Updates outside the window carry no reason of their own.
+        final all = await reader.run(
+          session,
+          (sql) => views(sql, FeedCursor.parse('v1.0.0')),
+        );
+        final (_, page, plain) = all;
+        Object ledger(ConsoleIncidentFeed page) => [
+          page.entries.map((entry) => entry.toJson()).toList(),
+          page.updates.map((row) => row.toJson()).toList(),
+          (page.more, page.heldBack, page.window.cursor),
+          (page.window.accessStamp, page.window.hasRules),
+        ];
+        expect(ledger(page), ledger(plain));
+        expect(page.updates.map((row) => row.id), ['1', '2']);
+        expect(page.window.summaryMatches, {'2': false});
+      });
+
+      test('SG8 No hidden influence', () async {
+        await put([
+          {
+            'id': 1,
+            'severity': 'warning',
+            'parts': [part('db-1')],
+          },
+          {'id': 2, 'severity': 'info'},
+          for (var n = 10; n < 510; n++) {'id': n, 'status': 'closed'},
+          {'id': 600, 'team': 'red'},
+        ]);
+        await place(2, 'DB slow', active: false);
+        for (final n in [10, 509]) {
+          await place(n, 'db $n');
+        }
+        final admin = await addReader(session, role: .admin);
+        final queries = [
+          for (final text in ['db', 'guess', 'hidden-owner'])
+            for (final sort in ConsoleIncidentSort.values)
+              search(text, sort: sort, from: '1970-01-01T00:00:00Z'),
+        ];
+        Future<List<Object>> seen(PersonRow by) async => [
+          for (final query in queries)
+            await snapshot(by: by, query: query).then(
+              (s) => '${[...ids(s)]} ${counts(s)} ${s.summaryMatches}',
+            ),
+        ];
+        final alone = await seen(viewer);
+        expect(alone.first, contains('[1, 2, 10, 509]'));
+        await put([
+          for (var n = 1000; n < 1600; n++)
+            {
+              'id': n,
+              'team': 'red',
+              'severity': 'critical',
+              'opened': 90,
+              'changed': 90,
+              'owner': 'hidden-owner',
+              'parts': [part('guess')],
+            },
+        ]);
+        // One alert is in a readable and in a hidden incident.
+        await place(1000, 'DB slow');
+        await place(1001, 'guess');
+        expect(await seen(viewer), alone);
+        final hidden = await snapshot(by: admin, query: search('guess'));
+        expect(counts(hidden), (603, 500, 0, 0, 600, 0));
+        expect(ids(hidden), hasLength(500));
+
+        await grant(viewer, 'red', 'viewer');
+        final own = await snapshot(query: search('hidden-owner'));
+        expect(own.matchedOpen, 600);
+        final granted = await snapshot(query: search('db'));
+        expect(ids(granted), ['1000', '1', '2', '10', '509']);
+        expect(granted.summaryMatches, {
+          '1000': true,
+          '2': false,
+          '10': true,
+          '509': true,
+        });
+        await grant(viewer, 'red', null);
+        expect(await seen(viewer), alone);
+        final denied = await reader.run(
+          session,
+          (sql) => IncidentConsoleReader(
+            sql,
+            teamReader(admin, const NoAccess()),
+          ).snapshot(search('db')),
+        );
+        expect([...denied.rows, ...?denied.summaryMatches?.keys], isEmpty);
+        expect(counts(denied), (0, 0, 0, 0, 0, 0));
+      });
+
+      test('SG2 Omissions on both sides of 500', () async {
+        await put([
+          for (var n = 1; n <= 499; n++)
+            {
+              'id': n,
+              'severity': 'warning',
+              'parts': [part('cut')],
+            },
+          for (final id in [900, 901]) {'id': id, 'status': 'closed'},
+        ]);
+        await place(900, 'Cut one');
+        await place(901, 'Cut two', active: false);
+        final open = [for (var n = 1; n <= 499; n++) '$n'];
+        for (final (id, rows, reasons) in [
+          (499, [...open, '900'], {'900': true}),
+          (500, [...open, '500'], <String, bool>{}),
+          (501, [...open, '500'], <String, bool>{}),
+        ]) {
+          if (id > 499) {
+            await put([
+              {
+                'id': id,
+                'severity': 'warning',
+                'parts': [part('cut')],
+              },
+            ]);
+          }
+          for (final sort in ConsoleIncidentSort.values) {
+            final found = await snapshot(query: search('cut', sort: sort));
+            expect(ids(found), rows);
+            expect(counts(found), (id, 2, 0, 0, id, 2));
+            expect(found.summaryMatches, reasons);
+          }
+        }
       });
 
       test('IQ7 The window changes but the ledger does not', () async {

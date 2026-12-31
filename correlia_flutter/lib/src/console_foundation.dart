@@ -160,6 +160,32 @@ double consoleTextWidth(BuildContext context, String text, TextStyle style) =>
       textScaler: MediaQuery.textScalerOf(context),
     );
 
+/// Says that something typed is not in use, and what the list still uses.
+typedef ConsolePending = ({String change, String applied});
+
+/// Shows [text] after what is [pending]. Speech gives only [text].
+Text consolePendingText(
+  String text,
+  ConsolePending? pending, {
+  TextStyle? style,
+}) => pending == null
+    ? Text(text, style: style)
+    : Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '${pending.change} ',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (pending.applied.isNotEmpty)
+              TextSpan(text: '${pending.applied} '),
+            TextSpan(text: text),
+          ],
+        ),
+        semanticsLabel: text,
+        style: style,
+      );
+
 /// Gives the message and action separate lines when they cannot share the space.
 final class ConsoleMessageAction extends StatelessWidget {
   const ConsoleMessageAction({
@@ -167,6 +193,7 @@ final class ConsoleMessageAction extends StatelessWidget {
     required this.text,
     required this.label,
     required this.action,
+    this.pending,
     this.style,
     this.warning = false,
     this.actionFirst = false,
@@ -175,6 +202,7 @@ final class ConsoleMessageAction extends StatelessWidget {
 
   final String text, label;
   final Widget action;
+  final ConsolePending? pending;
   final TextStyle? style;
   final bool warning, actionFirst;
 
@@ -187,7 +215,11 @@ final class ConsoleMessageAction extends StatelessWidget {
       final textStyle = DefaultTextStyle.of(context).style.merge(style);
       final scale = MediaQuery.textScalerOf(context);
       final textWidth =
-          consoleTextWidth(context, text, textStyle) +
+          consoleTextWidth(
+            context,
+            [?pending?.change, ?pending?.applied, text].join(' '),
+            textStyle,
+          ) +
           (warning ? scale.scale(16) + 10 : 0);
       final buttonWidth =
           consoleTextWidth(
@@ -217,7 +249,7 @@ final class ConsoleMessageAction extends StatelessWidget {
                 ],
               ),
             )
-          : Text(text, style: style);
+          : consolePendingText(text, pending, style: style);
       // Relayout without remounting a focused action when the message grows.
       final button = SizedBox(
         key: const ValueKey('action'),
@@ -295,12 +327,16 @@ final class ConsoleBlank extends StatelessWidget {
     required this.body,
     this.action,
     this.headingFocus,
+    this.top,
   });
 
   final double width;
   final String title, body;
   final Widget? action;
   final FocusNode? headingFocus;
+
+  /// The space above the title at normal text size, if it is not the usual one.
+  final double? top;
 
   @override
   Widget build(BuildContext context) {
@@ -323,9 +359,14 @@ final class ConsoleBlank extends StatelessWidget {
     return Align(
       alignment: Alignment.topLeft,
       child: Padding(
-        padding: phone
-            ? const EdgeInsets.fromLTRB(16, 48, 16, 24)
-            : const EdgeInsets.fromLTRB(72, 60, 24, 24),
+        padding: EdgeInsets.fromLTRB(
+          phone ? 16 : 72,
+          top == null
+              ? (phone ? 48 : 60)
+              : MediaQuery.textScalerOf(context).scale(top!),
+          phone ? 16 : 24,
+          24,
+        ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: consoleTextWidth(context, '0', paragraph) * 60,
@@ -401,12 +442,16 @@ String consoleShortTime(DateTime value, DateTime now, {bool seconds = false}) {
 /// Formats a dated local timestamp with the exact UTC offset.
 String consoleExactTime(DateTime value) {
   final t = value.toLocal();
-  final offset = t.timeZoneOffset.inMinutes;
-  final minutes = offset.abs() % 60;
-  final zone = offset == 0
+  return '${t.day} ${_months[t.month - 1]} ${t.year}, ${consoleClock(t)} (${consoleZone(t.timeZoneOffset)})';
+}
+
+/// Names the zone that is [offset] ahead of UTC.
+String consoleZone(Duration offset) {
+  final total = offset.inMinutes;
+  final minutes = total.abs() % 60;
+  return total == 0
       ? 'UTC'
-      : 'UTC${offset < 0 ? '-' : '+'}${offset.abs() ~/ 60}${minutes == 0 ? '' : ':${minutes.toString().padLeft(2, '0')}'}';
-  return '${t.day} ${_months[t.month - 1]} ${t.year}, ${consoleClock(t)} ($zone)';
+      : 'UTC${total < 0 ? '-' : '+'}${total.abs() ~/ 60}${minutes == 0 ? '' : ':${minutes.toString().padLeft(2, '0')}'}';
 }
 
 /// Returns the current list status without manufacturing a last-read time.
@@ -482,9 +527,13 @@ final class ConsoleStatusLine extends StatelessWidget {
     this.lastRead,
     this.tone = ConsoleTone.plain,
     this.warning = false,
+    this.pending,
   });
   final double width;
   final Widget child;
+
+  /// What [child] shows before its text, spoken here once when it changes.
+  final ConsolePending? pending;
   final bool live, warning;
   final DateTime? lastRead;
   final ConsoleTone tone;
@@ -507,7 +556,28 @@ final class ConsoleStatusLine extends StatelessWidget {
         ).textTheme.bodyMedium!.copyWith(
           color: tone == ConsoleTone.warning ? ink : colors.muted,
         );
-    final message = Semantics(liveRegion: live, child: child);
+    final message = Stack(
+      fit: StackFit.passthrough,
+      children: [
+        if (pending case (:final change, :final applied))
+          Positioned.fill(
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              label: '$change $applied'.trim(),
+            ),
+          ),
+        // Keeps a focused action mounted when something becomes pending.
+        KeyedSubtree(
+          key: const ValueKey('status-text'),
+          child: Semantics(
+            container: pending != null,
+            liveRegion: live,
+            child: child,
+          ),
+        ),
+      ],
+    );
     return Container(
       decoration: BoxDecoration(
         color: ground,
@@ -529,7 +599,8 @@ final class ConsoleStatusLine extends StatelessWidget {
                 ? 0.0
                 : consoleTextWidth(context, stamp, stampStyle).ceilToDouble();
             final text = switch (child) {
-              Text(:final data) => data,
+              Text(:final data, :final textSpan) =>
+                data ?? textSpan?.toPlainText(includeSemanticsLabels: false),
               ConsoleMessageAction(:final text, :final label) => '$text $label',
               _ => null,
             };

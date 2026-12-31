@@ -365,7 +365,7 @@ on-screen do not go into console access errors, logs or output messages.
 
 ### Incident list query
 
-Both list calls take an optional `query`. It has three fields, all required:
+Both list calls take an optional `query`. It has three required fields:
 
 | Field | Values | Meaning |
 |---|---|---|
@@ -393,5 +393,44 @@ incidents of error and above, newest first:
   the window, subtract its open and ended rows from the two counts.
 - A value that is not in the table, or a query without one of its fields, fails. The server
   does not use a default instead.
+- Three more fields are optional. If one is absent, it restricts nothing:
+
+  | Field | Meaning |
+  |---|---|
+  | `q` | Text to find, 1 to 128 characters after the spaces around it are removed. Control characters are refused. |
+  | `from` | Only incidents that opened at this time or later. |
+  | `until` | Only incidents that opened before this time. |
+
+  ```json
+  {"query": {"status": "all", "severity": "any", "sort": "severity", "q": "disk", "from": "2026-12-30T14:10:00+01:00", "until": "2026-12-30T18:00:00Z"}}
+  ```
+
+- `q` is plain text: `%`, `_` and `*` stand for themselves. It must appear inside one of these
+  values: the incident number, the opening rule, a shared value, the owner as displayed, or the
+  current summary of an alert that is or was in the incident. Upper and lower case do not
+  matter for A to Z. For other letters the locale of the database decides, so `KÖLN` finds `köln` in
+  the Compose bundle (`en_US.utf8`) but not in a database with the locale `C`.
+- A time needs seconds and `Z` or an offset such as `+01:00`. It can have up to nine decimal places
+  and Correlia compares all of them. Only the opening time counts. A later threshold, reopening or end
+  does not.
+- Searches and all other incident reads share the two reads that each API process admits at once.
+  With a very long alert history, other lists refresh less often while several people search.
+- `summaryMatches` tells why an incident is in the answer if only the summary of an alert has the text.
+  It maps the incident number to `true` if such an alert is in the incident now, and to `false` if all of them have
+  left. Incidents that match by another value are not in it. The server always sends the map, also when it is empty. Updates
+  outside the window have no reason.
+- A wrong value gives HTTP 400 and an `IncidentConsoleException` before the server reads any list. The code is
+  the first that applies of `invalid_q`, `invalid_from`, `invalid_until` and `until_not_after_from`.
+  The answer never repeats the value.
+- If you sent `q`, `from` or `until` and the answer has no `summaryMatches`, the server is older and
+  ignored them. Do not use that answer.
+- Upgrade the server first, then reload open consoles or restart your program. A new console on
+  an older server shows an error for a search and never the unfiltered rows. If you go back to an
+  older version, take the three fields out of saved calls and links. An older console refuses a
+  link that has them. The search stores nothing and changes no table.
+- Rights apply before the search, so a match, a count or an error never tells about an incident or
+  alert the person cannot read. The text itself has less protection. In the console it is part of
+  the address, so it stays in the browser history and in every shared link. A server or proxy that
+  logs addresses also logs the text. Do not search for secrets.
 - An older server has no `matchedOpen` and `matchedEnded`. If you sent anything but the
   defaults and either count is missing, do not use the reply.

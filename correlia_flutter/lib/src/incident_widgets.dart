@@ -342,10 +342,14 @@ final class _IncidentCells extends StatelessWidget {
     required this.width,
     required this.cells,
     this.headings = false,
+    this.explained = false,
   });
   final double width;
   final List<Widget> cells;
   final bool headings;
+
+  /// Whether a third line, the reason for a match, spreads the other two.
+  final bool explained;
   @override
   Widget build(BuildContext context) {
     final scale = (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
@@ -358,7 +362,9 @@ final class _IncidentCells extends StatelessWidget {
       children: [
         for (final index in [first, second])
           ConstrainedBox(
-            constraints: BoxConstraints(minHeight: 22.5 * scale),
+            constraints: BoxConstraints(
+              minHeight: (explained ? 28.0 : 22.5) * scale,
+            ),
             child: Align(
               alignment: trailing
                   ? Alignment.centerRight
@@ -537,10 +543,14 @@ final class IncidentRow extends StatelessWidget {
     this.tinted = false,
     this.fresh = false,
     this.keyboardFocus = false,
+    this.inCurrentAlert,
   });
   final double width;
   final ConsoleIncidentView row;
   final String values;
+
+  /// Which kind of alert the search found, if nothing in the row matched it.
+  final bool? inCurrentAlert;
   final bool distinguishNamespace;
   final ConsoleSourceIds sources;
   final DateTime now;
@@ -586,8 +596,13 @@ final class IncidentRow extends StatelessWidget {
     final severity = row.currentSeverity == null
         ? 'No alert is firing.${row.peakSeverity == null ? '' : ' Peak ${row.peakSeverity}.'}'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
+    final reason = switch (inCurrentAlert) {
+      true => messages.foundInCurrent,
+      false => messages.foundInPast,
+      null => null,
+    };
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.${reason == null ? '' : ' $reason.'}';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
@@ -771,6 +786,7 @@ final class IncidentRow extends StatelessWidget {
                 ),
                 child: _IncidentCells(
                   width: width,
+                  explained: reason != null,
                   cells: [
                     arrow,
                     Align(
@@ -842,7 +858,20 @@ final class IncidentRow extends StatelessWidget {
                           ? TextStyle(color: colors.muted)
                           : null,
                     ),
-                    heading,
+                    if (reason == null)
+                      heading
+                    else
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          heading,
+                          Text(
+                            reason,
+                            style: tagStyle.copyWith(color: colors.muted),
+                          ),
+                        ],
+                      ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,

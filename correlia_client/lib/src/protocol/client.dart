@@ -263,7 +263,8 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
 
   /// Returns the incidents the person may read, exact counts and a cursor.
   ///
-  /// With a [query] the window holds only its matches, in its order.
+  /// With a [query] the window holds only its matches, in its order. A wrong
+  /// text or opening time is refused before the read takes a place.
   _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot({
     _i4wzpmwz.ConsoleIncidentQuery? query,
   }) => caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(

@@ -22,6 +22,7 @@ import 'src/incident_controls.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
 import 'src/incident_query.dart';
+import 'src/incident_time.dart';
 import 'src/sign_in_pages.dart';
 
 Future<void> main() async {
@@ -41,6 +42,7 @@ class CorreliaApp extends StatefulWidget {
     this.sessionApi,
     this.routeInformationProvider,
     this.clock,
+    this.localClock = browserClock,
     this.timerFactory,
   });
   final ConsoleApi? alertsApi;
@@ -48,6 +50,9 @@ class CorreliaApp extends StatefulWidget {
   final SessionApi? sessionApi;
   final RouteInformationProvider? routeInformationProvider;
   final DateTime Function()? clock;
+
+  /// What the clock of the reader shows at a moment.
+  final LocalClock localClock;
   final TimerFactory? timerFactory;
 
   @override
@@ -105,17 +110,27 @@ enum _ConsoleRoute {
 /// A page of the console and the address that asked for it.
 @immutable
 final class _Place {
-  _Place(this.route) : address = Uri(path: route.path);
+  _Place(this.route) : address = Uri(path: route.path), chosen = false;
 
   /// Opens the list of incidents that [address] asks for.
-  const _Place.incidents(this.address) : route = _ConsoleRoute.incidents;
+  const _Place.incidents(this.address, {this.chosen = false})
+    : route = _ConsoleRoute.incidents;
   final _ConsoleRoute route;
+
+  /// Whether the reader chose it on the page and not in the browser.
+  final bool chosen;
 
   /// The address as the browser gave it, so that Back leaves in one step.
   final Uri address;
 
   /// Which incidents to show, or null when the address does not say.
-  ConsoleIncidentQuery? get query => readIncidentQuery(address);
+  ConsoleIncidentQuery? get query => switch (link) {
+    (:final query, valid: true) => query,
+    _ => null,
+  };
+
+  /// What [address] says, also when an opening time in it is wrong.
+  IncidentLink? get link => readIncidentLink(address);
 
   /// Whether the router can compare and report [address].
   bool get decodes {
@@ -234,8 +249,10 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
             session: session,
             route: _place.route,
             incidents: _incidents,
-            onChoose: (query) =>
-                _go(context, _Place.incidents(incidentAddress(query))),
+            onChoose: (query) => _go(
+              context,
+              _Place.incidents(incidentAddress(query), chosen: true),
+            ),
             form: _form(context, SignInForm.signIn),
           ),
         ),
@@ -340,6 +357,7 @@ final class _ListEntryState extends State<_ListEntry> {
           incidents: widget.incidents,
           onChoose: widget.onChoose,
           session: widget.session,
+          localClock: widget.app.localClock,
         ),
         SigningOut() => const _WithoutLists(
           title: 'Signing out',
@@ -471,6 +489,7 @@ final class _ListsState extends State<_Lists> {
     onChoose: widget.onChoose,
     lists: (alerts: _alerts, incidents: _incidents),
     session: widget.session,
+    localClock: widget.app.localClock,
   );
 }
 
@@ -489,12 +508,14 @@ final class _Shell extends StatefulWidget {
     required this.onChoose,
     this.lists,
     required this.session,
+    required this.localClock,
   });
   final _ConsoleRoute route;
   final _Place incidents;
   final ValueChanged<ConsoleIncidentQuery> onChoose;
   final ({AlertFeedController alerts, IncidentFeedController incidents})? lists;
   final ConsoleSession session;
+  final LocalClock localClock;
 
   @override
   State<_Shell> createState() => _ShellState();
@@ -531,6 +552,9 @@ final class _ShellState extends State<_Shell> {
   final _pageOrder = _PageOrder();
   var _menuOpen = false;
 
+  /// What the reader typed above the incidents but did not apply.
+  ConsolePending? _pending;
+
   /// Whether the last layout had room for the fixed navigation.
   bool? _rail;
 
@@ -538,9 +562,10 @@ final class _ShellState extends State<_Shell> {
   void didUpdateWidget(_Shell oldWidget) {
     super.didUpdateWidget(oldWidget);
     final sameRoute = oldWidget.route == widget.route;
-    if (sameRoute && oldWidget.incidents == widget.incidents) return;
+    if (sameRoute && identical(oldWidget.incidents, widget.incidents)) return;
+    if (!sameRoute || !widget.incidents.chosen) _pending = null;
     _afterFrame(() {
-      _controls.currentState?.closeMenus();
+      if (!widget.incidents.chosen) _controls.currentState?.closeMenus();
       if (sameRoute) return;
       _closeMenu();
       // Browser history changes the page without touching the focused link.
@@ -881,13 +906,20 @@ final class _ShellState extends State<_Shell> {
             children: [
               if (!rail) _topBar(context, phase),
               _head(context, width, rail ? phase : null),
-              if (widget.incidents.query case final query?
-                  when lists != null && route == _ConsoleRoute.incidents)
+              if (widget.incidents.link case (
+                :final query,
+                :final valid,
+              ) when lists != null && route == _ConsoleRoute.incidents)
                 IncidentControls(
                   key: _controls,
                   width: width,
                   query: query,
+                  valid: valid,
+                  visit: widget.incidents.chosen ? null : widget.incidents,
+                  clock: lists.incidents.clock,
+                  times: LocalTimes(widget.localClock),
                   onChoose: widget.onChoose,
+                  onPending: (pending) => setState(() => _pending = pending),
                 ),
             ],
           ),
@@ -913,18 +945,32 @@ final class _ShellState extends State<_Shell> {
                   child: incidents.query != null
                       ? IncidentListPage(
                           controller: incidents,
+                          pending: _pending,
                           onClear: () => _controls.currentState?.clear(),
                           onLeave: _focusControls,
                         )
                       // Only while on screen, so that opening it moves focus.
                       : route == _ConsoleRoute.incidents
                       ? _Unavailable(
+                          // The other kind of bad link moves the focus anew.
+                          key: ValueKey(widget.incidents.link == null),
                           width: width,
-                          title: 'This link does not work',
-                          body:
-                              'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.',
+                          title: widget.incidents.link == null
+                              ? 'This link does not work'
+                              : 'This link has a wrong opening time',
+                          body: widget.incidents.link == null
+                              ? 'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.'
+                              : 'Correct it and press Apply, or open the whole list. Until then Correlia shows no incidents.',
                           label: 'Show all incidents',
+                          // The open box hangs over the start of the page, and
+                          // the wrong time in it has the focus.
+                          top: widget.incidents.link == null
+                              ? null
+                              : width < 680
+                              ? 24
+                              : 300,
                           onPressed: () {
+                            _controls.currentState?.drop();
                             widget.onChoose(defaultIncidentQuery);
                             _afterFrame(_focusControls);
                           },
@@ -1270,14 +1316,19 @@ final class _WithoutLists extends StatelessWidget {
 /// Says why there is no list, and starts with the focus on that heading.
 final class _Unavailable extends StatefulWidget {
   const _Unavailable({
+    super.key,
     required this.width,
     required this.title,
     required this.body,
     required this.label,
     required this.onPressed,
+    this.top,
   });
   final double width;
   final String title, body, label;
+
+  /// The space above for a page that leaves the focus where it is.
+  final double? top;
   final VoidCallback onPressed;
 
   @override
@@ -1291,7 +1342,7 @@ final class _UnavailableState extends State<_Unavailable> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _headingFocus.requestFocus();
+      if (mounted && widget.top == null) _headingFocus.requestFocus();
     });
   }
 
@@ -1308,7 +1359,8 @@ final class _UnavailableState extends State<_Unavailable> {
     child: SingleChildScrollView(
       child: ConsoleBlank(
         width: widget.width,
-        headingFocus: _headingFocus,
+        headingFocus: widget.top == null ? _headingFocus : null,
+        top: widget.top,
         title: widget.title,
         body: widget.body,
         action: ConsoleAction(
