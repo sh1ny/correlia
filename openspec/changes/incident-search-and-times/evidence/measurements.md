@@ -296,4 +296,4 @@ Searches for `disk full` by an admin. The server runs two list reads at a time a
 
 The owner was asked on 2026-12-31: "Correlia: may search and opening times grow to 5,000 lines, with everything you approved kept?" The answer was: "Yes, up to 5,000". The plan expected 3,485 lines and had a limit of 4,000.
 
-The change has 2,252 hand-written lines of code and 2,553 of tests and scripts, 4,805 in total. This counts added and removed lines against `main` at `f7c1fceb`. Another 647 lines are generated. The time and text fields took most of the extra lines.
+The change has 2,265 hand-written lines of code and 2,586 of tests and scripts, 4,851 in total. This counts added and removed lines against `main` at `f7c1fceb`. Another 647 lines are generated. The time and text fields took most of the extra lines.

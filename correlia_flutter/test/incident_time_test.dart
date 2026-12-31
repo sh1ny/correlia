@@ -1,7 +1,10 @@
+import 'package:correlia_flutter/src/incident_fields.dart';
 import 'package:correlia_flutter/src/incident_time.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'incident_console_fakes.dart';
+
+const _pasted = '1893-03-01T12:00:00Z';
 
 void main() {
   final now = DateTime.utc(2026, 12, 30, 14, 20);
@@ -166,5 +169,24 @@ void main() {
       );
     }
     expect(LocalTimes(berlin).read('  ', now), isA<NoTime>());
+  });
+
+  test('SG13 A pasted instant survives leaving the field', () {
+    final times = LocalTimes(old);
+    final draft = TimeDraft('14:05')..text.text = _pasted;
+    addTearDown(draft.dispose);
+    for (final _ in ['leave', 'leave again']) {
+      draft.spellOut(times, now);
+      expect(draft.text.text, '1893-03-01 12:53:28');
+      expect(
+        draft.read(times, now),
+        isA<RealTime>().having((time) => time.at?.utc, 'at', _pasted),
+      );
+    }
+    // An edit makes it a local time again.
+    draft
+      ..text.text = '1893-03-01 12:53'
+      ..edited();
+    expect(draft.read(times, now), isA<WrongTime>());
   });
 }

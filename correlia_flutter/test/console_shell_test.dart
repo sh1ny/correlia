@@ -2730,8 +2730,11 @@ void main() {
     await tab(tester, 'alerts');
     await browseTo(tester, browser, path);
     expectCorrection();
+    // The whole list also drops what was typed into the other field.
+    await enter(tester, 'Before', '14:10');
     await press(tester, 'Show all incidents');
     expect(incidents.queries, [choices()]);
+    expect(find.textContaining('not applied yet'), findsNothing);
     await browseTo(tester, browser, path);
     expectCorrection();
     expect(reports.where((report) => !report.$2), hasLength(2));
@@ -2752,6 +2755,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(incidents.queries.last, choices());
     expect(find.byType(IncidentListPage), findsOneWidget);
+
+    // From here to a link that cannot be read at all, its heading gets focus.
+    await browseTo(tester, browser, path);
+    await browseTo(tester, browser, '/incidents?group=team');
+    await tester.pumpAndSettle();
+    expect(textFocused(tester, badLink), isTrue);
   });
 
   testWidgets('SG14 the correction page at both sides of the fold', (

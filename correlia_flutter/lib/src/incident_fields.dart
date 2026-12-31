@@ -70,8 +70,11 @@ final class TimeDraft {
   OpeningTime? _applied;
   var _start = '';
 
-  /// The moment that the reader picked from two equal ones.
+  /// The moment that the reader picked from two equal ones or pasted.
   OpeningTime? _picked;
+
+  /// How [spellOut] wrote [_picked].
+  String? _spelled;
 
   /// Whether [text] is still the wrong time of a link.
   var _broken = false;
@@ -100,20 +103,18 @@ final class TimeDraft {
   /// What the text means. One that nobody edited keeps its exact moment.
   TimeEntry read(LocalTimes times, DateTime now) {
     if (_broken) return const WrongTime();
-    final applied = _applied;
-    final kept =
-        applied != null &&
-        text.text.trim() == _start &&
-        (_picked == null || _picked == applied);
-    final entry = times.read(
-      text.text,
-      now,
-      chosen: kept ? applied : _picked,
-    );
-    if (!kept) return entry;
+    final written = text.text.trim();
+    final kept = switch (_picked) {
+      final picked? when written == _spelled => picked,
+      final picked when written == _start && (picked ?? _applied) == _applied =>
+        _applied,
+      _ => null,
+    };
+    final entry = times.read(written, now, chosen: kept ?? _picked);
+    if (kept == null) return entry;
     return switch (entry) {
-      RealTime(:final wall, :final moments) => RealTime(wall, moments, applied),
-      _ => RealTime(times.clock(applied.second).wall, [applied], applied),
+      RealTime(:final wall, :final moments) => RealTime(wall, moments, kept),
+      _ => RealTime(times.clock(kept.second).wall, [kept], kept),
     };
   }
 
@@ -132,7 +133,10 @@ final class TimeDraft {
       _ => null,
     };
     final spelled = at == null ? times.dated(text.text, now) : times.write(at);
-    if (at != null) _picked = at;
+    if (at != null) {
+      _picked = at;
+      _spelled = spelled;
+    }
     if (spelled != text.text) text.text = spelled;
   }
 

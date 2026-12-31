@@ -179,14 +179,19 @@ final class IncidentControlsState extends State<IncidentControls> {
   void focus() =>
       (_folded && !_open ? _filters : _status.trigger).requestFocus();
 
-  /// Shows every incident again, in the order that the reader picked.
-  void clear() {
-    final locked = !widget.valid;
-    setState(() => _timesOpen = false);
+  /// Empties the text and the times, also those that nobody applied.
+  void drop() {
     _from.reset(null, widget.times);
     _until.reset(null, widget.times);
     _text.clear();
     _textError = null;
+  }
+
+  /// Shows every incident again, in the order that the reader picked.
+  void clear() {
+    final locked = !widget.valid;
+    setState(() => _timesOpen = false);
+    drop();
     _commit(
       widget.query.copyWith(
         status: .all,

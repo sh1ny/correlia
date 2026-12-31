@@ -952,6 +952,8 @@ final class _ShellState extends State<_Shell> {
                       // Only while on screen, so that opening it moves focus.
                       : route == _ConsoleRoute.incidents
                       ? _Unavailable(
+                          // The other kind of bad link moves the focus anew.
+                          key: ValueKey(widget.incidents.link == null),
                           width: width,
                           title: widget.incidents.link == null
                               ? 'This link does not work'
@@ -968,6 +970,7 @@ final class _ShellState extends State<_Shell> {
                               ? 24
                               : 300,
                           onPressed: () {
+                            _controls.currentState?.drop();
                             widget.onChoose(defaultIncidentQuery);
                             _afterFrame(_focusControls);
                           },
@@ -1313,6 +1316,7 @@ final class _WithoutLists extends StatelessWidget {
 /// Says why there is no list, and starts with the focus on that heading.
 final class _Unavailable extends StatefulWidget {
   const _Unavailable({
+    super.key,
     required this.width,
     required this.title,
     required this.body,

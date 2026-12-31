@@ -583,7 +583,7 @@ async function keepsChoices(person) {
   await choice('Severity: Critical only').waitFor();
 }
 
-/** Searches and sets opening times as a person does, in two time zones with a fixed clock. */
+/** Searches and sets opening times as a person does, in four time zones with a fixed clock. */
 async function searches(browser, { page: signedIn }) {
   const cookies = await signedIn.context().cookies();
   const open = (route, timezoneId) => Reader.open(browser, route, async page => {
@@ -638,12 +638,14 @@ async function searches(browser, { page: signedIn }) {
   await berlin.button('Opening time: from 14:05').waitFor();
   assert.equal(await berlin.holds('Search incidents'), 'DISCONNECT');
 
-  const newYork = await open(link, 'America/New_York');
-  await newYork.button('Opening time: from 08:05').waitFor();
-  assert.equal(newYork.page.url(), consoleUrl + link);
-  await newYork.context.close();
+  for (const [zone, time] of [['America/New_York', '08:05'], ['UTC', '13:05'], ['Australia/Lord_Howe', '00:05']]) {
+    const other = await open(link, zone);
+    await other.button(`Opening time: from ${time}`).waitFor();
+    assert.equal(other.page.url(), consoleUrl + link);
+    await other.context.close();
+  }
   await berlin.context.close();
-  console.log('  a search and a time kept one address through Back, Forward, reload and another time zone');
+  console.log('  a search and a time kept one address through Back, Forward, reload and three other time zones');
 }
 
 /** Takes a team away while its incident is on the page and a new search is typed. */
