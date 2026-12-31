@@ -6,7 +6,7 @@ When many consoles learn of the same change, they ask for Incidents together. On
 
 ## What Changes
 
-- Wait zero to 1,000 ms after an incident wake-up. Combine later signals without moving the deadline. Retry busy reads after a fresh draw alone. The owner will decide whether Alerts also waits (D2).
+- Wait zero to 1,000 ms after an incident wake-up. Combine later signals without moving the deadline. Retry busy reads after a fresh draw alone. Alerts reads at once. Clear its queued follow-up on stream loss so an old reply cannot start a read offline.
 - Keep first reads, explicit choices, recovery and access checks independent of the wake wait. No new screen state or text.
 
 ## Capabilities
@@ -17,11 +17,11 @@ None.
 
 ### Modified Capabilities
 
-- `operator-console`: when each list follows a signal and when a pending read must give way.
+- `operator-console`: spread incident reads and stop obsolete work on both lists.
 
 ## Impact
 
-One PR for the two Flutter feed controllers, their tests and one line in `changes/0.2.0.md`. No server, protocol, limit, queue, storage, dependency or setting changes. No search, grouping, other issue, release or VERSION change. Defend against coincident signals and obsolete callbacks in ordinary tabs, not hostile traffic. The coordinator's first design review found no blockers. The plan and build still need separate approval.
+One PR for the two Flutter feed controllers, their tests and one line in `changes/0.2.0.md`. No server, protocol, limit, queue, storage, dependency or setting changes. No search, grouping, other issue, release or VERSION change. Defend against coincident signals and obsolete callbacks in ordinary tabs, not hostile traffic. The coordinator's first design review found no blockers. The owner approved the plan and build on item 782 on 2026-12-31 (D2).
 
 ## Decision Making
 

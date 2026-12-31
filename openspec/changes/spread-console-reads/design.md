@@ -1,4 +1,4 @@
-# Spread live reads in the two controllers
+# Spread incident reads
 
 ## Triage
 
@@ -8,7 +8,7 @@
 | T2 State | Yes | Waiting, reading and busy can overlap. |
 | T3 Concurrency | Yes | A timer can outlive a choice. |
 | T4 Boundaries | No | Same generated calls. |
-| T5 Volume | No | One pending wake per list. |
+| T5 Volume | No | One pending incident wake. |
 | T6 Risk | Yes | Old work must stop on access loss. |
 
 TIER: FULL
@@ -23,7 +23,7 @@ Scope in proposal.md. At `5815c190`, A and I mean `correlia_flutter/lib/src/aler
 
 ### Wait comparison, 31 December
 
-The owner chose **1,000 ms** on item 782, 2026-12-31: "Correlia: how long may a console wait, at most, before it reads after a change? -> Up to one second (recommended)" On a quiet server the incident wait still averages 500 ms. One run per case cannot rank 500, 1,000 and 2,000 ms for Incidents. The owner has not chosen whether Alerts waits.
+The owner chose **1,000 ms** on item 782, 2026-12-31: "Correlia: how long may a console wait, at most, before it reads after a change? -> Up to one second (recommended)" On a quiet server the incident wait still averages 500 ms. One run per case cannot rank 500, 1,000 and 2,000 ms for Incidents. The first comparison tested the earlier two-list proposal, not the approved build.
 
 One trial per cell on main, one API, embedded PostgreSQL 16.13, 25,000 incidents, 120,000 alerts, 2,000 firing, 100,196 placements, 100,000 activities and a viewer in 50 teams. Each generated client opened both real streams. After serial warm snapshots, start the ten-second clocks together. Commit one transaction per second for 45 seconds with 30 consoles, or one transaction with 100. Each updates one visible row and activity per list. Stop when all have caught up or at 60 seconds. No missing final versions.
 
@@ -40,39 +40,37 @@ Times in seconds from commit acknowledgement to the first decoded row at least t
 | 100 | 1000 | 1.79 / 3.39 / 4.44 | 0.94 / 1.38 | 88/188 (46.8%) | 4.54 / 4.03 |
 | 100 | 2000 | 1.88 / 4.00 / 5.16 | 1.42 / 2.40 | 42/142 (29.6%) | 5.26 / 4.76 |
 
-The disposable driver used the waits, busy handling, serialization, cursors and ticks below, seeds 4831 plus client index and another 200 for Alerts. No extra per-call delay, panels, user actions, faults or Flutter rendering. For an idle foreground list that paints on the next 60 Hz frame, add up to 17 ms to estimate first sight. These are updated rows, not measured insertions. Held moves, background throttling, blocked watermarks and repeated refusals have no finite worst case. Poll phase and machine load vary across trials.
+The disposable driver copied the drains, cursors and safety ticks. It used seeds 4831 plus client index and another 200 for Alerts. No extra per-call delay, panels, user actions, faults or Flutter rendering. For an idle foreground list that paints on the next 60 Hz frame, add up to 17 ms to estimate first sight. These are updated rows, not measured insertions. Held moves, background throttling, blocked watermarks and repeated refusals have no finite worst case. Poll phase and machine load vary across trials.
 
 **Combining versus spreading.** At 100, no signals combined. Every list succeeded once. At 30, of 1,350 signals per list, the 500/1000/2000 ms waits absorbed 0/56/340 incident and 0/76/457 alert signals before expiry. Another 372/339/270 incident signals joined busy retries. Safety checks consumed 0/37/61 incident and 0/52/63 alert waits early. Alert calls fell from 1,470 to 1,470/1,342/950. Incident successes rose from 259 to 1,045/1,015/754. Fewer attempts do not mean fewer fresh lists.
 
-**Capacity.** For mean slot occupancy t seconds, two slots can sustain at most 2/t reads per second. At one change per second, 30 independent reads already need t below 67 ms, 100 below 20 ms, before checks or members. HTTP times include work outside slots. At the recommended wait the run delivered 1,015 incident answers in 46.2 seconds, about 22/s against demand for 30/s before combining. Even 30 consoles saw five-second gaps. A simultaneous hundred still took over four seconds. This is observed throughput, not an admission threshold.
+**Capacity.** For mean slot occupancy t seconds, two slots can sustain at most 2/t reads per second. At one change per second, 30 independent reads already need t below 67 ms, 100 below 20 ms, before checks or members. HTTP times include work outside slots. In the original 1,000 ms trial the run delivered 1,015 incident answers in 46.2 seconds, about 22/s against demand for 30/s before combining. Even 30 consoles saw five-second gaps. A simultaneous hundred still took over four seconds. This is observed throughput, not an admission threshold.
 
 The table used 500 ms plus a draw for the retry. The build uses the draw alone, because a refused first load or opened incident would otherwise wait up to 1,500 ms instead of 500. Task 2.2 measures this version.
 
 ## Decisions
 
-### D1: Each list owns its wait
+### D1: Incidents owns the draw
 
-- **Choice:** Reuse `TimerFactory`, the injected clocks and I's `_wake ??=` pattern (A:10-28, I:110-131,285-288). Add one nullable timer to Alerts. Share only the draw calculation beside `TimerFactory`, which I already imports at line 7. Inject `nextInt` per controller. Default to Dart `Random().nextInt` bound once. Draw `nextInt(maxMs + 1)` once per deadline, even for zero. No new package.
-- **Rejected:** A common timer would couple unrelated arrivals, edits and recovery. Debouncing from the last signal could starve a list. A delayed future cannot cancel its callback. The SDK covers the job. See [cancel](https://api.dart.dev/dart-async/Timer/cancel.html), [nextInt](https://api.dart.dev/dart-math/Random/nextInt.html) and Flutter's [fake time](https://api.flutter.dev/flutter/flutter_test/WidgetTester/pump.html). No scheduling package in `correlia_flutter/pubspec.yaml:28-51`.
+- **Choice:** Keep the draw private to `IncidentFeedController`. Reuse its injected clock, `TimerFactory`, `_wake ??=` and `_retry` (I:110-131,277-290,380-389). Inject `nextInt` for tests, defaulting to Dart `Random().nextInt` bound once. Draw `nextInt(1001)` once per deadline. Schedule a timer even for zero. No new package.
+- **Rejected:** Debouncing from the last signal could starve Incidents. A delayed future cannot cancel its callback. The SDK covers the job. See [cancel](https://api.dart.dev/dart-async/Timer/cancel.html), [nextInt](https://api.dart.dev/dart-math/Random/nextInt.html) and Flutter's [fake time](https://api.flutter.dev/flutter/flutter_test/WidgetTester/pump.html). No scheduling package in `correlia_flutter/pubspec.yaml:28-51`.
 - **Reversal cost:** low
 - **Important:** no, local ownership only.
 - **Chosen by:** agent
 
-The following is the reviewer's original recommendation, before the paired trials. The measurements below supersede its rationale. The choice remains open.
+### D2: Which list waits
 
-### D2: Alerts waits too
-
-- **Choice:** Open, with the owner. Recommended: yes, as issue #190 suggests.
-- **Rejected:** Incidents only. The server never refused an alert read, and alerts would stay as fast as today. About a third less code and tests. Incident reads would then overlap the alert burst, which was not measured.
+- **Choice:** Only Incidents waits. Item 782, 2026-12-31: "Correlia: approve the plan for the console reads and build it, with only Incidents waiting? -> Build it, only Incidents waits (recommended)"
+- **Rejected:** Both lists wait. This delayed alerts in every paired trial without a consistent improvement in the slowest incident updates.
 - **Reversal cost:** low
-- **Important:** yes, new alerts appear up to the maximum later.
-- **Chosen by:** open
+- **Important:** yes, affects when new alerts appear.
+- **Chosen by:** user
 
 #### Paired trials after review
 
-Recommend **B, only Incidents waits**. A waits on both lists. B made alerts available sooner in every run. The slowest incident updates and longest incident gaps overlap at both loads. At 30, A had slightly earlier median incidents and fewer refusals in both pairs. At 100 the incident ranges overlap, including refusals. The runs do not establish an incident tail advantage for either option.
+A was the rejected two-list variant. B kept Alerts immediate and made alerts available sooner in every run. The slowest incident updates and longest incident gaps overlap at both loads. At 30, A had slightly earlier median incidents and fewer refusals in both pairs. At 100 the incident ranges overlap, including refusals. The runs do not establish an incident tail advantage for either option.
 
-Same fixture and cutoff as above, fresh private cluster, one process and viewer, ten-second checks aligned. Run A then B three times at 100 consoles and twice at 30, with paired seeds 4831, 4932 and 5033 as applicable. Both variants draw 0 to 1,000 ms for each incident wake and independently for each retry, no fixed part. No missing final versions. The 100-console runs ended before the first check. Aligned checks add collisions at 30. These runs compare Alerts timing, not the retry alone.
+Same fixture and cutoff as above, fresh private cluster, one process and viewer, ten-second checks aligned. We ran A then B three times at 100 consoles and twice at 30, with paired seeds 4831, 4932 and 5033 as applicable. Both variants draw 0 to 1,000 ms for each incident wake and independently for each retry, no fixed part. No missing final versions. The 100-console runs ended before the first check. Aligned checks add collisions at 30. These runs compare Alerts timing, not the retry alone.
 
 Each cell gives the median across runs and the low to high range. Times are milliseconds to decoded rows. Gap includes the quiet tail through cutoff. Busy is the percentage refused per run.
 
@@ -87,20 +85,18 @@ Each cell gives the median across runs and the low to high range. Times are mill
 | 30 | A | Alerts | 636 (635–637) | 1259 (1247–1272) | 1538 (1534–1541) | 2028 (2021–2035) | 0.0 (0.0–0.0) |
 | 30 | B | Alerts | 364 (339–389) | 595 (570–620) | 665 (613–717) | 1420 (1112–1727) | 0.0 (0.0–0.0) |
 
-D1 and the delta describe A until the owner decides. For B, keep the draw private to Incidents. Omit the Alerts timer, the Live alert list modification and Alerts wake-wait tests. Keep the Alerts offline fix and SR3 in both options. Only the incident sites in `console_shell` and `incident_console` need widget timing changes for B.
-
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
 | S1 | Order | Before search | After | low | yes | user |
 | S2 | Maximum | 1,000 ms | 500 or 2,000 ms | low | yes | user |
-| D1 | Timer owner | Each list | Shared timer | low | no | agent |
-| D2 | Wait on Alerts | Open | Open | low | yes | open |
+| D1 | Draw | Private to Incidents | Debounce | low | no | agent |
+| D2 | Which list waits | Only Incidents | Both lists | low | yes | user |
 
 ## Assumptions
 
-None. The comparison below measures decoded answers, not browser paint.
+None. The comparison above measures decoded answers, not browser paint.
 
 ## Carried constraints
 
@@ -110,7 +106,7 @@ None. The comparison below measures decoded answers, not browser paint.
 
 ```mermaid
 stateDiagram-v2
-  Idle --> Waiting: first wake
+  Idle --> Waiting: first incident wake
   Waiting --> Waiting: keep deadline
   Waiting --> Due: expiry or earlier pull
   Due --> Idle: drain takes work
@@ -123,7 +119,7 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
   participant S as Stream
-  participant C as Controller
+  participant C as IncidentFeedController
   participant R as Reader
   C->>R: Current read
   S->>C: Wake during read
@@ -136,8 +132,9 @@ sequenceDiagram
 
 | State | Owner | Lifetime | Invalidation | Authority |
 |---|---|---|---|---|
-| Wake deadline | Each controller | First signal to expiry | Earlier pull, disconnect, stop or incident edit | Its timer |
-| Due work | Each drain | Until consumed | View reset | A `_pullAgain`, I `_due` |
+| Wake deadline | I | First signal to expiry | Earlier pull, disconnect, stop or edit | `_wake` |
+| Incident list due | I | Until consumed | View reset | `_due` |
+| Alerts follow-up | A | Until consumed | Stream loss or stop | `_pullAgain` |
 | Busy retry | I | Refusal to retry | Disconnect, stop or edit | `_busy` and `_retry` |
 
 ## Failure & Visibility (FULL)
@@ -145,7 +142,7 @@ sequenceDiagram
 | Failure | Effect | Recovery | Retry safe? | Reader sees |
 |---|---|---|---|---|
 | Busy | Keep current work | Same pump after spread | Read only | Previous rows or loading |
-| Transport | Cancel wake and busy | Existing backoff and check | Yes | Offline then recovery |
+| Transport | Cancel incident waits or clear queued Alerts work on stream loss | Existing backoff and check | Yes | Offline then recovery |
 | Access ends | Stop both | New authorized pair only | No old retry | Existing session or access view |
 | Other failure | No invented success | Existing safety tick or Try now | Yes | Existing Error or stale time |
 
@@ -155,18 +152,19 @@ Keep the 30-second delayed indicator tied to success, not signals (A:202-217, I:
 
 | Work | Bound | At limit | Timeout | At 10 or 100 times the load |
 |---|---|---|---|---|
-| Per list | One wake, one due bit, one running read | Merge work | Chosen wait, no new read timeout | Same state, more skipped intermediate versions |
+| Incidents | One wake or busy timer, one due bit, one running read | Merge work | Up to 1,000 ms per draw | Same state, more skipped intermediate versions |
+| Alerts | One running read and one follow-up bit | Merge work | No added delay | Same state, more combined signals |
 | Per API | Two incident reads including members | Busy, no queue | Two seconds, slot through cleanup | Longer gaps, no fairness guarantee |
 
 See `correlia_server/lib/src/console/incident_read_budget.dart:7-35,70-88` and `endpoints/incident_console_endpoint.dart:12-78` under the same source root.
 
 ## Flow & State Gaps (FULL)
 
-- On a current wake confirm transport immediately. Ignore offline or invalid queries. While waiting ignore further signals. During a call start the same wait. If it expires first, mark work due once. If the answer wins, keep the deadline. Feed continuation, replacement and rejected cursor recovery still run directly (A:243-313, I:392-423,449-469,521-546). Clear a timer before calling `pull`. Never capture the old query.
-- Sign-in and first load have no wait. Try now calls `pull` directly (`alert_list_page.dart:250-251`, `incident_list_page.dart:802-803`). An explicit pull or the ten-second tick consumes a pending wake. Do not shift ticks, off-tab checks, panel refresh, partial refills or every third Alerts snapshot (A:108-130, I:254-272,351-363). A tick marks work due even under busy, without opening another slot.
+- Alerts still pulls immediately on a connected wake (A:131-145). On a current incident wake confirm transport immediately. Ignore offline or invalid queries. While waiting ignore further signals. During a call start the same wait. If it expires first, mark work due once. If the answer wins, keep the deadline. Feed continuation, replacement and rejected cursor recovery still run directly (A:243-313, I:392-423,449-469,521-546). Clear a timer before calling `pull`. Never capture the old query.
+- Sign-in and first load have no wait. Try now calls `pull` directly (`alert_list_page.dart:250-251`, `incident_list_page.dart:802-803`). An explicit incident pull or the ten-second tick consumes a pending incident wake. Do not shift ticks, off-tab checks, panel refresh, partial refills or every third Alerts snapshot (A:108-130, I:254-272,351-363). A tick marks work due even under busy, without opening another slot.
 - On a busy list, member or refresh, keep the requeued work (I:530-536,696-703,872-879). Convert any pending wake to `_due`, cancel it and arm the one busy retry for a fresh draw from the same range, without a fixed part. While busy, a wake sets `_due` only. Resume `_pump`, preserving detail turns. Do not add a list read for a member refusal alone.
-- On a changed incident choice, including Back, sort or invalid input, cancel wake and only the busy form of `_retry`, clear busy and use `show` and `_forget` (I:222-252). Ignore unchanged choices. Read the newest valid query behind any active call. While offline or checking identity, update the choice but keep the connection retry and wait for confirmation. Local Alerts filtering makes no request and leaves its timer alone (`alert_list_page.dart:61-69`).
-- On disconnect cancel the wake and preserve normal backoff. In Alerts also clear _pullAgain in _lostStream, so that an old reply cannot start a read while offline (A:165-170,250-253). Recovery pulls anyway. Recovery pulls directly after any required identity check. Incidents takes a snapshot, Alerts resumes unless replacement is due (I:316-348, A:161-201,256-280). Reject old epochs and edits. On sign-out, denial, stamp replacement or disposal cancel both lists' waits and retries synchronously. Keep enabled and generation checks through completion (A:219-250,341-356, I:425-434,890-925, `console_session.dart:192-210,235-241`, `correlia_flutter/lib/main.dart:401-463`). Reload starts a new pair.
+- On a changed incident choice, including Back, sort or invalid input, cancel wake and only the busy form of `_retry`, clear busy and use `show` and `_forget` (I:222-252). Ignore unchanged choices. Read the newest valid query behind any active call. While offline or checking identity, update the choice but keep the connection retry and wait for confirmation. Local Alerts filtering makes no request (`alert_list_page.dart:61-69`).
+- On disconnect cancel incident waits and preserve normal backoff. In Alerts also clear _pullAgain in _lostStream, so that an old reply cannot start a read while offline (A:165-170,250-253). Recovery pulls anyway. After any required identity check, Incidents takes a snapshot and Alerts resumes unless replacement is due (I:316-348, A:161-201,256-280). Reject old epochs and edits. On sign-out, denial, stamp replacement or disposal stop both lists synchronously, cancelling incident waits and any connection retries. Keep enabled and generation checks through completion (A:219-250,341-356, I:425-434,890-925, `console_session.dart:192-210,235-241`, `correlia_flutter/lib/main.dart:401-463`). Reload starts a new pair.
 
 ### Later search integration
 
@@ -176,15 +174,15 @@ At `5553fde6`, `incident-search-and-times/tasks.md` 2.1 to 2.3 touch the shell t
 
 | Mechanism | Build? | Reason | Reconsider if |
 |---|---|---|---|
-| Random first deadline and cancellation | Yes | Fixed deadlines collide and survive edits | Calls no longer follow broadcasts |
-| Busy spread with same draw | Yes | Fixed retries repeat collisions | Server supplies retry timing |
+| Random incident deadline and cancellation | Yes | Fixed deadlines collide and survive edits | Calls no longer follow broadcasts |
+| Fresh draw per busy retry | Yes | Fixed retries repeat collisions | Server supplies retry timing |
 | New scheduler, queue or retry policy | No | Existing drains serialize work | Admission contract changes |
 
 ## Risks / Trade-offs
 
-The owner decides D2 with plan approval. The coordinator's first review found no blockers. A first load, Try now or an opened incident can still encounter busy. A retry now averages 500 ms but can take up to 500 ms longer than today's fixed wait per refusal. No build approval yet.
+A first load, Try now or an opened incident can still encounter busy. A retry now averages 500 ms but can take up to 500 ms longer than today's fixed wait per refusal.
 
-One PR, six tasks in two groups, one changed spec, one change note and zero generated lines. Estimate additions plus deletions from 1,284 controller lines, 1,353 controller test lines and 22 widget wake sites, eight for Incidents. A needs about 105 controller lines and 340 test lines (250 controller, 90 widget and helper). B needs 75 and 225 (180 controller, 45 widget and helper). Allow about 320 planning lines for A or 295 for B, plus 120 evidence lines including the driver. At 31 to 35 bytes per source line plus Markdown, context and headers, allow 65 kB and 25,000 review tokens for A, 55 kB and 22,000 for B.
+One PR, six tasks in two groups, one changed spec, one change note and zero generated lines. Estimate additions plus deletions from 1,284 controller lines, 1,353 controller test lines and eight incident wake sites in two widget files. Allow 75 controller lines and 225 test lines (180 controller, 45 widget and helper), 290 planning lines and about 120 evidence lines including the driver. Budget 55 kB of diff and 22,000 review tokens including the plan.
 
 ## ADRs
 
