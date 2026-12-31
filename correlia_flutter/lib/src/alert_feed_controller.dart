@@ -165,6 +165,7 @@ final class AlertFeedController extends ChangeNotifier {
   void _lostStream() {
     if (!_enabled) return;
     _streamFailed = true;
+    _pullAgain = false;
     _generation++;
     _markDisconnected();
   }

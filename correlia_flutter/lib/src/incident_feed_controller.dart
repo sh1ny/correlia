@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/foundation.dart';
@@ -108,10 +109,13 @@ final class _DetailJob {
 /// Follows one current incident list and serializes its member reads.
 final class IncidentFeedController extends ChangeNotifier {
   /// Uses the console's clock and shared access state if supplied.
+  ///
+  /// Every random wait comes from one call of [nextInt], like [Random.nextInt].
   IncidentFeedController({
     required this._api,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
+    int Function(int max)? nextInt,
     ValueNotifier<ConsoleStop?>? access,
     this._recheck,
     this._accepts,
@@ -120,15 +124,19 @@ final class IncidentFeedController extends ChangeNotifier {
        sourceIds = sourceIds ?? ConsoleSourceIds(),
        _ownsSourceIds = sourceIds == null,
        _timer = timerFactory ?? Timer.new,
+       _nextInt = nextInt ?? Random().nextInt,
        _access = access ?? ValueNotifier(null),
        _ownsAccess = access == null {
     _access.addListener(_accessChanged);
   }
 
   static const _safetyInterval = Duration(seconds: 10);
-  static const _wakeInterval = Duration(milliseconds: 500);
+
+  /// The longest random wait, in milliseconds.
+  static const _maxWait = 1000;
   final IncidentConsoleApi _api;
   final TimerFactory _timer;
+  final int Function(int max) _nextInt;
   final ValueNotifier<ConsoleStop?> _access;
 
   /// Asks who is signed in before a broken stream is opened again.
@@ -225,6 +233,12 @@ final class IncidentFeedController extends ChangeNotifier {
     _edit++;
     if (query == null) _openTotal = null;
     if (!_enabled) return;
+    _cancelWake();
+    if (_busy) {
+      // Otherwise [_retry] belongs to a lost connection and has to stay.
+      _retry?.cancel();
+      _busy = false;
+    }
     _forget();
     if (_phase == ConsolePhase.error || _phase == ConsolePhase.delayed) {
       _phase = ConsolePhase.live;
@@ -267,8 +281,17 @@ final class IncidentFeedController extends ChangeNotifier {
   /// Coalesces a requested list read into the one incident request queue.
   Future<void> pull() {
     if (!_enabled || _offline || _query == null) return Future.value();
+    _cancelWake();
     _due = true;
     return _pump();
+  }
+
+  /// Draws a new wait, so that open consoles do not all read together.
+  Duration _draw() => Duration(milliseconds: _nextInt(_maxWait + 1));
+
+  void _cancelWake() {
+    _wake?.cancel();
+    _wake = null;
   }
 
   void _connect() {
@@ -278,11 +301,12 @@ final class IncidentFeedController extends ChangeNotifier {
         (_) {
           if (!_enabled || generation != _streamEpoch) return;
           _confirmTransport();
+          if (_query == null) return;
           if (_busy) {
-            _retry?.cancel();
-            _busy = false;
+            _due = true;
+            return;
           }
-          _wake ??= _timer(_wakeInterval, () {
+          _wake ??= _timer(_draw(), () {
             _wake = null;
             unawaited(pull());
           });
@@ -321,8 +345,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _checking = false;
     _cancelStream();
     _delay?.cancel();
-    _wake?.cancel();
-    _wake = null;
+    _cancelWake();
     _phase = ConsolePhase.offline;
     _retry?.cancel();
     final delay = _retryDelay = consoleBackoff(_failures++);
@@ -380,8 +403,12 @@ final class IncidentFeedController extends ChangeNotifier {
   void _waitBusy() {
     if (_busy) return;
     _busy = true;
+    if (_wake != null) {
+      _cancelWake();
+      _due = true;
+    }
     _retry?.cancel();
-    _retry = _timer(_wakeInterval, () {
+    _retry = _timer(_draw(), () {
       if (!_enabled) return;
       _busy = false;
       unawaited(_pump());
@@ -894,8 +921,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _safety?.cancel();
     _retry?.cancel();
     _delay?.cancel();
-    _wake?.cancel();
-    _wake = null;
+    _cancelWake();
     _busy = false;
     _failures = 0;
     _forget();
@@ -914,7 +940,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _safety?.cancel();
     _retry?.cancel();
     _delay?.cancel();
-    _wake?.cancel();
+    _cancelWake();
     for (final job in _details) {
       job.finished.complete();
     }

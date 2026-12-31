@@ -467,12 +467,7 @@ void main() {
         );
         incidents.streams.single.add(FeedWakeUp());
         await tester.pump();
-        timers.timers
-            .singleWhere(
-              (t) =>
-                  t.isActive && t.duration == const Duration(milliseconds: 500),
-            )
-            .fire();
+        timers.fireLatest();
         await tester.pumpAndSettle();
         final action = find.widgetWithText(TextButton, 'Show changes');
         final summary = find.textContaining('new incident');
@@ -1524,13 +1519,7 @@ void main() {
           );
           incidents.streams.single.add(FeedWakeUp());
           await tester.pump();
-          timers.timers
-              .singleWhere(
-                (timer) =>
-                    timer.isActive &&
-                    timer.duration == const Duration(milliseconds: 500),
-              )
-              .fire();
+          timers.fireLatest();
           await tester.pumpAndSettle();
         }
       }
@@ -1655,12 +1644,7 @@ void main() {
       );
       incidents.streams.last.add(FeedWakeUp());
       await tester.pump();
-      timers.timers
-          .lastWhere(
-            (t) =>
-                t.isActive && t.duration == const Duration(milliseconds: 500),
-          )
-          .fire();
+      timers.fireLatest();
       await tester.pumpAndSettle();
       await tab(tester, 'incidents');
       expect(
@@ -1966,6 +1950,42 @@ void main() {
 
   (int, int) snapshots() => (alerts.snapshots, incidents.snapshots);
   final live = find.text('Live');
+
+  testWidgets('SR3 A view ends or loses contact', (tester) async {
+    for (final end in ['sign-out', 'denial', 'other rights', 'lost contact']) {
+      session.who = ada;
+      rights('1', firing: [alertView(1)], open: [incident('1')]);
+      await reload(tester, '/incidents');
+      incidents.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      final waiting = timers.timers.last;
+      expect(waiting.isActive, isTrue);
+      final (alertReads, incidentReads) = snapshots();
+      final feeds = incidents.feeds.length;
+      switch (end) {
+        case 'sign-out':
+          await tester.tap(signOut);
+        case 'denial':
+          alerts.streams.last.addError(ServerpodClientForbidden());
+        case 'other rights':
+          rights('2');
+          await check(tester, 'alerts');
+        case _:
+          incidents.streams.last.addError(lostReply);
+          await tester.pumpAndSettle();
+          await retryAfter(tester, 1);
+      }
+      await tester.pumpAndSettle();
+      expect(waiting.isActive, isFalse, reason: end);
+      // Fresh lists and a restored one read without a wait.
+      expect(snapshots(), switch (end) {
+        'other rights' => (alertReads + 1, incidentReads + 1),
+        'lost contact' => (alertReads, incidentReads + 1),
+        _ => (alertReads, incidentReads),
+      }, reason: end);
+      expect(incidents.feeds.length, feeds, reason: end);
+    }
+  });
 
   testWidgets('LV10 Old cursors cannot hide a grant', (tester) async {
     for (final path in ['/alerts', '/incidents']) {

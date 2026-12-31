@@ -444,4 +444,26 @@ void main() {
       expect(controller.disconnected, isFalse);
     },
   );
+
+  test('SR3 A view ends or loses contact', () async {
+    await controller.start();
+    final late = api.pending = Completer<FeedPage>();
+    api.streams.single
+      ..add(FeedWakeUp())
+      ..add(FeedWakeUp());
+    await flush();
+    expect(api.cursors, hasLength(1));
+    await api.streams.single.close();
+    final retry = timers.timers.last;
+    api.pending = null;
+    late.complete(page([alertView(1)]));
+    await flush();
+    expect((api.snapshots, api.cursors.length), (1, 1));
+    expect(controller.phase, ConsolePhase.offline);
+
+    retry.fire();
+    expect(api.cursors, hasLength(2), reason: 'recovery reads at once');
+    await flush();
+    expect(controller.phase, ConsolePhase.live);
+  });
 }
