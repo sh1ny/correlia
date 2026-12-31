@@ -226,7 +226,8 @@ final class IncidentFeedController extends ChangeNotifier {
 
   /// Starts the list again with [query], or stops reading it when null.
   ///
-  /// The wake-ups, the timers and the known source IDs stay.
+  /// The subscriptions, the safety schedule and the known source IDs stay.
+  /// A wait for the list does not.
   void show(ConsoleIncidentQuery? query) {
     if (_disposed || query == _query) return;
     _query = query;
@@ -580,8 +581,11 @@ final class IncidentFeedController extends ChangeNotifier {
     ConsoleIncidentSnapshot result,
   ) {
     if (!_answers(read) || !_accepted(result.accessStamp)) return false;
-    if (query == defaultIncidentQuery ||
-        (result.matchedOpen != null && result.matchedEnded != null)) {
+    final counted = result.matchedOpen != null && result.matchedEnded != null;
+    final searched =
+        query.q != null || query.from != null || query.until != null;
+    if ((counted || query == defaultIncidentQuery) &&
+        (result.summaryMatches != null || !searched)) {
       return true;
     }
     // A server without the query answered with its own list.

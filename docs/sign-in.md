@@ -135,7 +135,7 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 
 Choose "Sign out" under your address at the bottom of the navigation. In a small window, open the menu first. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
 
-The incident filters stay in the address bar and in the browser history after you sign out, and whoever signs in next at that address gets the same filters. They can also appear in the logs of a server or proxy that saw the address. The address contains no incident, name or permission, so everyone sees only the incidents they may read.
+The incident filters, with the search text and the opening times, stay in the address bar and in the browser history after you sign out, and whoever signs in next at that address gets the same filters. They can also appear in the logs of a server or proxy that saw the address. The address contains no incident or permission, so everyone sees only the incidents they may read. It does contain the search text as you typed it. Do not search for secrets, and check the text before you send a link.
 
 If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again.
 

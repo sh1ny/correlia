@@ -575,11 +575,13 @@ void main() {
     List<ConsoleIncidentView> rows, {
     int open = 4,
     String stamp = 'a',
+    Map<String, bool>? reasons,
   }) => window(
     rows,
     open: open,
     matchedOpen: rows.length,
     matchedEnded: 0,
+    reasons: reasons,
     stamp: stamp,
   );
   String? shown() => controller.window?.rows.map((r) => r.id).join(' ');
@@ -926,6 +928,171 @@ void main() {
   });
 
   Never refuse() => throw IncidentConsoleException(code: 'console_read_busy');
+
+  final disk = defaultIncidentQuery.copyWith(q: 'disk');
+
+  test('SG10 Mixed clients and servers', () async {
+    var accept = true;
+    controller.dispose();
+    controller = IncidentFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+      nextInt: draw,
+      accepts: (_) => accept,
+    );
+    // It ignores the new fields, but it does count its own matches.
+    final old = matches([incident('1')], open: 1);
+    final fresh = matches([incident('2')], reasons: {});
+    api.initial = old;
+    await controller.start();
+    expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+    const instant = '2026-12-30T13:10:00Z';
+    for (final query in [
+      disk,
+      defaultIncidentQuery.copyWith(from: instant),
+      defaultIncidentQuery.copyWith(until: instant),
+      disk.copyWith(status: .ended, from: instant),
+    ]) {
+      for (final answer in [old, matches([], open: 1)]) {
+        api.nextSnapshot = () async => answer;
+        controller.show(query);
+        await flush();
+        expect(
+          (controller.phase, shown(), controller.openTotal),
+          (ConsolePhase.error, null, 1),
+        );
+        // A change of access comes before the missing evidence.
+        accept = false;
+        controller.show(defaultIncidentQuery);
+        controller.show(query);
+        await flush();
+        expect((controller.phase, shown()), (ConsolePhase.live, null));
+        accept = true;
+        controller.show(defaultIncidentQuery);
+      }
+
+      api.nextSnapshot = () async => fresh;
+      controller.show(query);
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      final read = controller.lastRead;
+      now = now.add(const Duration(seconds: 1));
+      api.pages.add(() async => changes(old, updates: [incident('3')]));
+      await controller.pull();
+      expect(
+        (controller.phase, shown(), controller.openTotal, controller.lastRead),
+        (ConsolePhase.error, '2', 4, read),
+      );
+      expect(controller.updatedRow('3'), isNull);
+      timers.fireSafety();
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      expect(api.queries.reversed.take(3).toSet(), {query});
+      api.nextSnapshot = () async => old;
+      controller.show(defaultIncidentQuery);
+      await flush();
+    }
+  });
+
+  test('SG11 Quiet and saturated searches', () async {
+    api.initial = matches([incident('1')], reasons: {'1': true});
+    controller.show(disk);
+    await controller.start();
+    int active() => timers.timers.where((t) => t.isActive).length;
+    final waiting = active();
+    for (var check = 1; check <= 2; check++) {
+      timers.fireSafety();
+      await flush();
+      expect((api.feeds.length, active()), (check, waiting));
+    }
+
+    // Two refused checks keep the rows, the query and one retry.
+    api.pages.addAll([() async => refuse(), () async => refuse()]);
+    timers.fireSafety();
+    await flush();
+    timers.fireLatest();
+    await flush();
+    expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+    expect((api.feeds.length, active()), (4, waiting + 1));
+    timers.fireLatest();
+    await flush();
+    expect((api.feeds.length, active()), (5, waiting));
+    expect(api.queries.toSet(), {disk});
+    expect((api.streams.length, api.snapshots), (1, 1));
+  });
+
+  test('SG18 Busy, offline and lost access', () async {
+    api.initial = matches([incident('1')], reasons: {});
+    controller.show(disk);
+    await controller.start();
+    final later = disk.copyWith(until: '2026-12-30T13:10:00Z');
+    for (final code in ['invalid_until', 'console_read_failed']) {
+      controller.show(disk);
+      await flush();
+      expect(shown(), '1', reason: code);
+      final (reads, draws) = (api.queries.length, drawn);
+      api.nextSnapshot = () async => throw IncidentConsoleException(code: code);
+      controller.show(later);
+      await flush();
+      void failed(int times) {
+        expect(
+          (controller.phase, controller.window, controller.openTotal),
+          (ConsolePhase.error, null, 4),
+          reason: code,
+        );
+        expect(controller.retryDelay, const Duration(seconds: 10));
+        expect(api.queries.skip(reads), List.filled(times, later));
+      }
+
+      failed(1);
+      await controller.pull();
+      failed(2);
+      timers.fireSafety();
+      await flush();
+      failed(3);
+      expect(drawn, draws, reason: 'no wait of its own');
+      api.nextSnapshot = null;
+      timers.fireSafety();
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+    }
+
+    // A search is one more choice, so an old answer or error does nothing.
+    for (final error in [null, 'invalid_q', 'console_read_busy']) {
+      final late = Completer<ConsoleIncidentFeed>();
+      api.pages.add(() => late.future);
+      controller.show(later);
+      await flush();
+      unawaited(controller.pull());
+      await flush();
+      controller
+        ..show(disk)
+        ..show(later)
+        ..show(disk);
+      error == null
+          ? late.complete(changes(matches([incident('9')], open: 9)))
+          : late.completeError(IncidentConsoleException(code: error));
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+      expect((controller.openTotal, api.queries.last), (4, disk));
+    }
+  });
+
+  test('SR5 Signals during a busy member read', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    api.details.add(() async => refuse());
+    unawaited(controller.open('1'));
+    await flush();
+    final retry = timers.timers.last;
+    final feeds = api.feeds.length;
+    await signal(3);
+    expect((api.feeds.length, retry.isActive), (feeds, true));
+    retry.fire();
+    await flush();
+    expect(api.feeds.length, feeds + 1);
+  });
 
   test('SR1 Signals keep coming', () async {
     await controller.start();

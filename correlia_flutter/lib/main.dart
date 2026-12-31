@@ -105,17 +105,27 @@ enum _ConsoleRoute {
 /// A page of the console and the address that asked for it.
 @immutable
 final class _Place {
-  _Place(this.route) : address = Uri(path: route.path);
+  _Place(this.route) : address = Uri(path: route.path), chosen = false;
 
   /// Opens the list of incidents that [address] asks for.
-  const _Place.incidents(this.address) : route = _ConsoleRoute.incidents;
+  const _Place.incidents(this.address, {this.chosen = false})
+    : route = _ConsoleRoute.incidents;
   final _ConsoleRoute route;
+
+  /// Whether the reader chose it on the page and not in the browser.
+  final bool chosen;
 
   /// The address as the browser gave it, so that Back leaves in one step.
   final Uri address;
 
   /// Which incidents to show, or null when the address does not say.
-  ConsoleIncidentQuery? get query => readIncidentQuery(address);
+  ConsoleIncidentQuery? get query => switch (link) {
+    (:final query, valid: true) => query,
+    _ => null,
+  };
+
+  /// What [address] says, also when an opening time in it is wrong.
+  IncidentLink? get link => readIncidentLink(address);
 
   /// Whether the router can compare and report [address].
   bool get decodes {
@@ -234,8 +244,10 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
             session: session,
             route: _place.route,
             incidents: _incidents,
-            onChoose: (query) =>
-                _go(context, _Place.incidents(incidentAddress(query))),
+            onChoose: (query) => _go(
+              context,
+              _Place.incidents(incidentAddress(query), chosen: true),
+            ),
             form: _form(context, SignInForm.signIn),
           ),
         ),
@@ -538,9 +550,9 @@ final class _ShellState extends State<_Shell> {
   void didUpdateWidget(_Shell oldWidget) {
     super.didUpdateWidget(oldWidget);
     final sameRoute = oldWidget.route == widget.route;
-    if (sameRoute && oldWidget.incidents == widget.incidents) return;
+    if (sameRoute && identical(oldWidget.incidents, widget.incidents)) return;
     _afterFrame(() {
-      _controls.currentState?.closeMenus();
+      if (!widget.incidents.chosen) _controls.currentState?.closeMenus();
       if (sameRoute) return;
       _closeMenu();
       // Browser history changes the page without touching the focused link.
@@ -920,9 +932,12 @@ final class _ShellState extends State<_Shell> {
                       : route == _ConsoleRoute.incidents
                       ? _Unavailable(
                           width: width,
-                          title: 'This link does not work',
-                          body:
-                              'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.',
+                          title: widget.incidents.link == null
+                              ? 'This link does not work'
+                              : 'This link has a wrong opening time',
+                          body: widget.incidents.link == null
+                              ? 'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.'
+                              : 'Correct it and press Apply, or open the whole list. Until then Correlia shows no incidents.',
                           label: 'Show all incidents',
                           onPressed: () {
                             widget.onChoose(defaultIncidentQuery);

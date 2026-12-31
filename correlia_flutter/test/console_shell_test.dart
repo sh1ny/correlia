@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
@@ -8,6 +10,7 @@ import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
 import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
+import 'package:correlia_flutter/src/incident_query.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -2444,7 +2447,17 @@ void main() {
     ConsoleIncidentStatus status = .all,
     ConsoleIncidentSeverity severity = .any,
     ConsoleIncidentSort sort = .severity,
-  }) => ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
+    String? q,
+    String? from,
+    String? until,
+  }) => ConsoleIncidentQuery(
+    status: status,
+    severity: severity,
+    sort: sort,
+    q: q,
+    from: from,
+    until: until,
+  );
 
   /// Records what the console asks the browser to do with its history.
   List<(String, bool)> recordHistory(WidgetTester tester, String path) {
@@ -2475,6 +2488,15 @@ void main() {
     of: find.byKey(ValueKey('tab-$list')),
     matching: find.textContaining(RegExp(r'\d')),
   );
+
+  /// Enters the code for the person that the server then knows.
+  Future<void> enterAs(WidgetTester tester, CurrentPerson who) async {
+    await typeInto(tester, signInAddress, who.email);
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    session.who = who;
+    await press(tester, 'Sign in');
+  }
 
   testWidgets('IQ5 Canonical address', (tester) async {
     // The square test font needs more room than the real one.
@@ -2533,6 +2555,116 @@ void main() {
     }
   });
 
+  testWidgets('SG1 A link keeps its meaning', (tester) async {
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+    );
+    const received =
+        '/?q=%20Disk%25_%20&from=2026-12-30T14%3A10%3A00%2B01%3A00&sort=sev';
+    const chosen =
+        '/incidents?st=open&q=Disk%25_&from=2026-12-30T13%3A10%3A00Z';
+    final reports = recordHistory(tester, received);
+    final browser = await reload(tester, received);
+    final query = choices(q: 'Disk%_', from: '2026-12-30T13:10:00Z');
+    expect(incidents.queries, [query]);
+    expect(reports.toSet(), {(received, true)});
+    await tester.tap(find.bySemanticsLabel(RegExp('^Status: ')));
+    await tester.pumpAndSettle();
+    reports.clear();
+    await tester.tap(find.byType(MenuItemButton).at(1));
+    await tester.pumpAndSettle();
+    expect(reports, [(chosen, false)]);
+    for (final (path, wanted) in [
+      (received, query),
+      (chosen, query.copyWith(status: .open)),
+    ]) {
+      await browseTo(tester, browser, path);
+      expect(browser.value.uri, Uri.parse(path));
+      expect(reports.last, (path, true));
+      expect(incidents.queries.last, wanted);
+    }
+    // The same choices in another spelling are no reason to read again.
+    final reads = incidents.queries.length;
+    const other = '/incidents?from=2026-12-30T13:10:00.0Z&q=Disk%25_&st=open';
+    await browseTo(tester, browser, other);
+    expect(browser.value.uri, Uri.parse(other));
+    expect(reports.where((report) => !report.$2), hasLength(1));
+    expect(incidents.queries.length, reads);
+  });
+
+  test('SG1 The server and the console read text and times alike', () {
+    final cases =
+        jsonDecode(
+              File(
+                '../correlia_server/test/fixtures/incident_search.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, Object?>;
+    Iterable<Map<String, Object?>> rows(String name) =>
+        (cases[name]! as List<Object?>).cast();
+    IncidentLink? read(Map<String, Object?> terms) => readIncidentLink(
+      Uri(path: '/incidents', queryParameters: terms.cast<String, String>()),
+    );
+    for (final row in rows('text')) {
+      final raw = '${row['raw']}' * (row['times'] as int? ?? 1);
+      final text = raw.trim();
+      final wanted = row['text'] == null ? null : text;
+      expect(
+        text.isEmpty || searchFault(text) != null ? null : text,
+        wanted,
+        reason: jsonEncode(raw),
+      );
+      if (wanted != null) expect(read({'q': raw})!.query.q, wanted);
+    }
+    for (final MapEntry(key: raw, value: utc) in {
+      for (final row in rows('times')) row['raw']: row['utc'],
+    }.entries) {
+      for (final field in ['from', 'until']) {
+        final (:query, :valid) = read({field: raw})!;
+        expect(valid, utc != null, reason: '$raw');
+        expect(field == 'from' ? query.from : query.until, utc ?? raw);
+      }
+    }
+    for (final row in rows('ranges')) {
+      final link = read({'from': row['from'], 'until': row['until']})!;
+      expect(link.valid, row['valid'], reason: '$row');
+    }
+  });
+
+  testWidgets('SG14 A broken time link', (tester) async {
+    const title = 'This link has a wrong opening time';
+    const path = '/incidents?st=open&q=disk&from=2026-12-30T14:10';
+    session.who = null;
+    final reports = recordHistory(tester, path);
+    final browser = await reload(tester, path);
+    await enterAs(tester, ada);
+    void expectCorrection() {
+      expect(find.text(title), findsOneWidget);
+      expect(find.byType(IncidentListPage), findsNothing);
+      expect(navigationCount('incidents'), findsNothing);
+      expect(find.text('Live'), findsOneWidget);
+      expect(browser.value.uri, Uri.parse(path));
+    }
+
+    expectCorrection();
+    incidents.streams.last.add(FeedWakeUp());
+    timers.fireSafety();
+    await settle(tester);
+    expect(incidents.queries, isEmpty);
+    expect(reports.toSet(), {(path, true)});
+    await tab(tester, 'alerts');
+    await browseTo(tester, browser, path);
+    expectCorrection();
+    await press(tester, 'Show all incidents');
+    expect(incidents.queries, [choices()]);
+    await browseTo(tester, browser, path);
+    expectCorrection();
+    expect(reports.where((report) => !report.$2), hasLength(2));
+  });
+
   testWidgets('IQ6 No partial parse', (tester) async {
     for (final terms in [
       'st',
@@ -2546,10 +2678,19 @@ void main() {
       'st=%ZZ',
       'st=%FF',
       'st=open&team=storage',
-      'q=text',
+      'q=',
+      'q=%20%09',
+      'q=a%00b',
+      'q=${'a' * 129}',
+      'q=a&%71=b',
+      'q=a&q=%FF',
+      'group=',
+      'group=team',
+      'from=2026-12-30&from=2026-12-31',
+      'from=yesterday&team=storage',
     ]) {
       final path = '/incidents?$terms';
-      final decodes = terms != 'st=%FF';
+      final decodes = !terms.endsWith('%FF');
       final reports = recordHistory(tester, path);
       final before = incidents.snapshots;
       final browser = await reload(tester, path);
@@ -2641,15 +2782,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(hasFocus(tester, 'menu-button'), isTrue);
   });
-
-  /// Enters the code for the person that the server then knows.
-  Future<void> enterAs(WidgetTester tester, CurrentPerson who) async {
-    await typeInto(tester, signInAddress, who.email);
-    await press(tester, 'Send me a code');
-    await typeInto(tester, 'Code', '123456');
-    session.who = who;
-    await press(tester, 'Sign in');
-  }
 
   testWidgets('IQ14 Shared address and history', (tester) async {
     incidents.initial = window(
