@@ -11,7 +11,15 @@ The verdict covers the plan at `7cedb78b`. The confirmation covers the Required 
 
 The reviewer ran strict validation, which passed, and checked the picture lists and hashes. The reviewer ran no test suite, database, browser or load.
 
-The owner has not yet approved the link words `group=none|team|rule|owner`, the new pictures (states 1, 2, 4, 5 and 7) or the build. This review replaces none of these approvals.
+On 2026-12-31 the owner answered on item 757:
+
+> Are the five new pictures right? -> As drawn
+>
+> What should a grouped list do on a server that is too old for it? -> Show an error
+>
+> Approve the grouping plan and start the build? -> Approve plan and build
+
+This covers the plan, the link words `group=none|team|rule|owner`, the additional pictures (states 1, 2 and 4 on the phone, 5 and 7) and the build. It does not cover the merge. `design.md` was written before these answers and still calls them open.
 
 ## Findings
 
