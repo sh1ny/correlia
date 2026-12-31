@@ -30,6 +30,8 @@ On `st=%FF` the browser console showed 8 errors, 4 for each visit. In the debug 
 
 The page for a broken link works for wrong names, values and duplicates, also when the address is opened directly. It cannot appear when someone opens or reloads an address with bytes that are not UTF-8, such as `/incidents?st=%FF`. The web server inside Serverpod answers "Bad Request" (400) before Correlia's code runs. `/alerts?x=%FF` does the same, and so does `main`. `%ZZ` and a lone `%` load normally. This change does not alter the server's behaviour.
 
+The owner accepted this limit on 2026-12-31. The question and the answer, word for word: "Correlia links: accept a plain "Bad Request" page for links with damaged characters?" "Accept it".
+
 ## Defects found here and fixed
 
 - After a choice changed or a row opened, screen readers found no size or position for the menu items. `4f2de5bf` fixes it. I checked six ways to get there in the preview, all with full-size items.

@@ -233,7 +233,9 @@ Check both sides of 679/680, 699/700 and 759/760 list px, and 900/901, 975/976, 
 - L:267-304 combines removals and moves. Keep the removal count separately, exclude frozen expansions and retain the existing order comparison. Include departures in the waiting condition, message, speech and resets (L:136,316,406,639-658). In `held-leave`, show one departure and zero moves. If a current readable update supplies the departed row's changed severity, show it in place without making it a target. Do not fetch it separately or infer a new value when absent.
 - L:206-211 and `F/src/incident_widgets.dart:1281` need the same reason-neutral frozen message, with the last read time. `frozen-none` keeps the expansion under a zero heading until collapse. Only then show the empty result if still empty. A held or frozen row can make the painted count higher than the heading. A waiting arrival can make it lower.
 
-### Differences awaiting owner acceptance
+### Differences and one limit, accepted by the owner
+
+The owner accepted the differences below with the plan on 2026-12-30. On 2026-12-31 the owner also accepted five small differences found in the build, which `evidence/visual-review.md` lists, and one limit of IQ6: the web server answers a direct load of an address that is not UTF-8, such as `st=%FF`, with a plain "Bad Request" (400) before the console loads. `evidence/browser.md` has the question and answer.
 
 The coordinator chose Connecting for `rights-changed` rather than the drawing's Live. A fresh pair has neither answer yet (UI3). All other phase examples agree: `loading` stays Live, `bad-link` follows live Alerts, `choice-failed` shows Error, `offline-edit` stays Offline and `catching-up` stays Catching up.
 
