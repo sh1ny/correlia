@@ -5595,6 +5595,7 @@ void main() {
     );
     api.details.add(() async => members([member('10')]));
     await expand(tester, '1042');
+    now = now.add(const Duration(seconds: 4));
     await next(
       tester,
       grouped(
@@ -5605,6 +5606,26 @@ void main() {
     );
     // The open incident is neither a move nor an exit.
     expect(says('1 incident would move.'), findsOneWidget);
+    // Both facts are said, although the first answer was announced just now.
+    now = now.add(const Duration(seconds: 6));
+    timers.timers
+        .singleWhere(
+          (t) => t.isActive && t.duration == const Duration(seconds: 6),
+        )
+        .fire();
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            (w.properties.liveRegion ?? false) &&
+            RegExp(
+              r'^Incident 1042 is no longer in this list\. .* '
+              r'1 incident would move\.$',
+            ).hasMatch(w.properties.label ?? ''),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Open 2'), findsOneWidget);
     expect(find.textContaining('no longer in this list'), findsOneWidget);
     expect(rowSpeech(tester, '1042'), endsWith(' Found in a past alert.'));
