@@ -10,4 +10,4 @@ Each incident snapshot and feed window SHALL carry the caller's saved views in t
 
 #### Scenario: PV12 Bounded projection
 - **WHEN** a caller with ten views reads a grouped source query and a plain query with no matches
-- **THEN** each window adds one bounded personal lookup inside the current budget and no incident search per saved view. Rows, omissions, cursor eligibility and held-back signal agree with the same read without saved views
+- **THEN** count one bounded personal lookup per window inside the current budget and no additional search statements with ten saved views versus zero. Rows, omissions, cursor eligibility and held-back signal do not change

@@ -26,15 +26,15 @@ The server SHALL save a private name and a bounded description of applied choice
 
 ### Requirement: Open only a complete supported description
 
-The console SHALL save the canonical incident address with its format. It SHALL accept only a complete supported description that round trips exactly. Keep unknown versions removable but never navigate to them. Reevaluate identities under the current person's rights whenever a view opens.
+The console SHALL save the canonical incident address. It SHALL accept only a description it can read completely. Keep unsupported choices removable but never navigate to them. Reevaluate identities under the current person's rights whenever a view opens.
 
 #### Scenario: PV5 All applied choices
 - **WHEN** a query includes status, severity, order, submitted literal text, both absolute bounds with nanoseconds, grouping and four exact identities
 - **THEN** save all eleven applied criteria and no draft, prefix, resolved label, panel or scroll state. Equivalent offsets and omitted defaults compare equal. Case differences in submitted text stay distinct
 
 #### Scenario: PV6 No partial opening
-- **WHEN** a saved description has another version, authority, fragment, wrong path, repeated key, unknown term, bad encoding, invalid time or noncanonical spelling
-- **THEN** refuse it as a whole. Never use a default or a subset. A valid sibling still decodes
+- **WHEN** a saved description has a wrong path, repeated key, unknown term, bad encoding or invalid time
+- **THEN** refuse it as a whole. Never use a default or a subset. A valid sibling still decodes, including equivalent term orders and space encodings. Navigate only to the address rebuilt from the query
 
 #### Scenario: PV7 Lost choice
 - **WHEN** a saved exact team, owner, rule or source is hidden, missing, renamed or still represented by readable history

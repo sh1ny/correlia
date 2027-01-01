@@ -9,5 +9,5 @@ Account removal SHALL delete that person's saved incident views in the removal t
 - **THEN** the views survive all but the committed removal. The returning person has none and another account keeps its views
 
 #### Scenario: PV10 Removal during a save
-- **WHEN** a write overlaps removal in either lock order, including a delayed old session after reinvitation
-- **THEN** a committed earlier write disappears with removal. An inactive account or revoked old session cannot write after removal
+- **WHEN** a write overlaps removal in either lock order
+- **THEN** a committed earlier write disappears with removal. An account that is inactive when the lock is granted cannot write
