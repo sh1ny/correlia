@@ -1959,7 +1959,7 @@ void main() {
       final stored = await _effects(pg);
       final [foreign] = await views('bob');
       for (final name in ['ann', 'chief']) {
-        for (final id in [foreign.id, _unknown, 'bad-id', '']) {
+        for (final id in [foreign.id, _unknown, 'bad-id', '', 'a\u0000b']) {
           await people[name]!.removeView(id);
         }
       }

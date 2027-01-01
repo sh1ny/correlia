@@ -1,6 +1,6 @@
 # Browser checks
 
-Run on 2027-01-02 with Playwright 1.66.1, headless, against a production image built from the finished code of this change. Each run used its own random project, made-up people and made-up secrets.
+Run on 2027-01-02 with Playwright 1.66.1, headless, against a production image built from this change after the first round of the code review. Each run used its own random project, made-up people and made-up secrets.
 
 ## Sign-in flow
 
@@ -28,6 +28,7 @@ A broken link still logs 8 decoding errors, as before this change. No other erro
 
 - A saved view that this version cannot read speaks as disabled. Flutter never gives the browser's focus to something disabled, so a screen reader could not reach it. The focus now arrives first and the next frame says that it is disabled. Chromium then shows it as the active element with `aria-disabled="true"`. A widget test covers it. The busy buttons use the same code.
 - After a removal the focus was lost while the button said "Removing". It now stays in the box.
+- While a save or a removal waited for its answer, Tab stayed in the box. It now leaves the box, as the spec says, and the answer does not take the focus back. A widget test covers it.
 - In a low window the question before a removal opened scrolled down, and the ring of the last button was cut. Both are fixed.
 
 After a second click with the mouse Flutter hides the focus ring until someone uses the keyboard, as browsers do.

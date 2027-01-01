@@ -76,6 +76,9 @@ final class _IncidentViewsState extends State<IncidentViews> {
   ViewAnswer? _refusal;
   ConsoleSavedView? _target;
 
+  /// Whether Tab left the box while a change was waiting for its answer.
+  var _left = false;
+
   /// Whether the form waits for a free place.
   var _resumes = false;
   _Step? _step;
@@ -104,6 +107,15 @@ final class _IncidentViewsState extends State<IncidentViews> {
     if (!identical(oldWidget.visit, widget.visit)) {
       _step = null;
       return _forget();
+    }
+    if (_feed.viewsKnown && _feed.savedViews == null) {
+      // An older server answered, and no private text may stay.
+      _told = null;
+      _forget();
+      if (_step != .choose && _step != null) {
+        if (_stops.any((node) => node.hasFocus)) _trigger.requestFocus();
+        _step = null;
+      }
     }
     final lost = _order.indexWhere((id) => _options[id]!.hasFocus);
     if (_step == .drop && _saved.isEmpty) {
@@ -147,7 +159,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
   void _forget() {
     _text.clear();
     _error = _refusal = null;
-    _resumes = false;
+    _resumes = _left = false;
   }
 
   void _show(_Step step) {
@@ -165,6 +177,10 @@ final class _IncidentViewsState extends State<IncidentViews> {
 
   /// Gives the open box its first focus. A low one starts at its top.
   void _start() {
+    if (_left) {
+      _left = false;
+      return;
+    }
     switch (_step) {
       case .choose || .drop:
         _goTo(_option(_cursor!));
@@ -178,11 +194,12 @@ final class _IncidentViewsState extends State<IncidentViews> {
   }
 
   void _close({bool forget = false}) {
+    if (!_left) _trigger.requestFocus();
     setState(() {
       _step = null;
+      _left = false;
       if (forget) _forget();
     });
-    _trigger.requestFocus();
   }
 
   void _toggle() {
@@ -223,15 +240,17 @@ final class _IncidentViewsState extends State<IncidentViews> {
     _show(.ask);
   }
 
-  /// Says what is wrong with [name], or null if the server should decide.
-  IncidentWords? _fault(AppLocalizations words, String name) {
+  /// Says what is wrong with [typed], or null if the server should decide.
+  IncidentWords? _fault(AppLocalizations words, String typed) {
+    final name = typed.trim();
     final taken = [
       for (final view in _views(words))
         if (view.name.toLowerCase() == name.toLowerCase()) view.name,
     ].firstOrNull;
     return switch (searchFault(name, max: 64)) {
+      // Trimming would hide a tab at either end.
+      _ when searchFault(typed) == .control => (words) => words.viewControl,
       _ when name.isEmpty => (words) => words.viewNameless,
-      .control => (words) => words.viewControl,
       .long => (words) => words.viewLong(name.runes.length),
       _ when taken != null => (words) => words.viewTaken(_short(taken)),
       _ => null,
@@ -241,7 +260,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
   Future<void> _submit() async {
     if (_waits) return;
     final name = _text.text.trim();
-    final error = _fault(AppLocalizations.of(context), name);
+    final error = _fault(AppLocalizations.of(context), _text.text);
     if (error != null) return _refuse(null, error);
     _first.requestFocus();
     final visit = widget.visit;
@@ -325,9 +344,10 @@ final class _IncidentViewsState extends State<IncidentViews> {
           final box = Scrollable.of(node.context!).position;
           box.jumpTo(box.maxScrollExtent);
         }
-      } else if (!_waits) {
-        _close();
-        // The box would otherwise come next.
+      } else {
+        // The box stays open for an answer that is still to come.
+        _waits ? _trigger.requestFocus() : _close();
+        _left = _waits;
         if (!back) _afterFrame(_trigger.nextFocus);
       }
       return KeyEventResult.handled;
@@ -470,14 +490,17 @@ final class _IncidentViewsState extends State<IncidentViews> {
                 excluding: !_ready,
                 child: _Keys(
                   onKey: _key,
-                  child: SingleChildScrollView(
-                    // Each step starts at its top.
-                    key: ValueKey(_step),
-                    primary: false,
-                    padding: EdgeInsets.all(4 * scale),
-                    child: KeyedSubtree(
-                      key: _all,
-                      child: _box(context, views, now, entry),
+                  // Only the view button and the keys of the box lead into it.
+                  child: ExcludeFocusTraversal(
+                    child: SingleChildScrollView(
+                      // Each step starts at its top.
+                      key: ValueKey(_step),
+                      primary: false,
+                      padding: EdgeInsets.all(4 * scale),
+                      child: KeyedSubtree(
+                        key: _all,
+                        child: _box(context, views, now, entry),
+                      ),
                     ),
                   ),
                 ),
@@ -835,6 +858,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
                     words.viewDrop,
                     focus: _first,
                     solid: true,
+                    held: _saved.isEmpty,
                     height: entry,
                     padding: 13 * scale,
                     onPressed: _openRemoval,

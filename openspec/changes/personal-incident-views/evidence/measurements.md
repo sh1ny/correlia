@@ -1,6 +1,6 @@
 # Measurements
 
-Measured on 2027-01-01 on the server code of group 2 (`f50ede77`) with an embedded PostgreSQL 16 and made-up data. No server file changed afterwards. There was no load run and no disk comparison, as the plan says.
+Measured on 2027-01-01 on the server code of group 2 (`f50ede77`) with an embedded PostgreSQL 16 and made-up data. The only later change on the server drops a removal ID with a NUL character before the query. There was no load run and no disk comparison, as the plan says.
 
 ## Upgrade to step 31
 
@@ -35,6 +35,8 @@ A full view has a description of 4,096 bytes and a name of 64 characters that ta
 ## Size
 
 Hand-written lines before the code review, additions plus deletions, without `openspec/`: 1,828 code, 1,920 test and 79 docs, together 3,827. The plan was 1,170, 1,325 and 90, together 2,585. The limit for stopping is 4,000.
+
+The fixes of the first review round add 74 lines, together 3,901.
 
 ## Cleanup
 

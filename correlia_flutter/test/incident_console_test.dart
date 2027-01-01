@@ -6778,6 +6778,7 @@ void main() {
       for (final (name, error) in [
         ('  ', 'Enter a name.'),
         ('a\tb', 'Remove the control characters, for example a tab.'),
+        ('\tDisk', 'Remove the control characters, for example a tab.'),
         ('x' * 65, 'Use at most 64 characters. This name has 65.'),
         (' HEARTBEATS ', 'There is already a view called "Heartbeats".'),
         ('all incidents', 'There is already a view called "All incidents".'),
@@ -6849,6 +6850,14 @@ void main() {
         await press(tester, LogicalKeyboardKey.escape);
         expect(api.viewChanges, hasLength(sent));
         expect(api.viewChanges.last, ['Disk', diskView]);
+        // Tab leaves the box also now, and the answer does not take it back.
+        final search = field('Search incidents');
+        if (code == null) {
+          await shiftTab(tester);
+          expect(hasFocus(viewButton()), isTrue);
+          await press(tester, LogicalKeyboardKey.tab);
+          expect(hasFocus(search), isTrue);
+        }
         answer.completeError(
           code == null
               ? TimeoutException('lost')
@@ -6857,6 +6866,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(inside(find.text(text)), findsOneWidget);
         expect(name(), 'Disk');
+        if (code == null) expect(hasFocus(search), isTrue);
       }
 
       // At the limit the form offers a removal and comes back with the name.
@@ -6910,6 +6920,42 @@ void main() {
       semantics.dispose();
     });
   }
+
+  testWidgets('PV20 The list changes while a box is open', (tester) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = keeping([]);
+    await open(tester, '/incidents?q=no');
+    await tapOn(tester, saveAs());
+    await tester.enterText(typing, 'Disk');
+
+    // Another device took every place, and the list does not show them yet.
+    final late = Completer<ConsoleIncidentFeed>();
+    api
+      ..onViewChange = (() async =>
+          throw IncidentConsoleException(code: 'view_limit'))
+      ..pages.add(() => late.future);
+    await tapOn(tester, boxButton('Save view'));
+    await tapOn(tester, boxButton('Remove a view'));
+    expect(tester.takeException(), isNull);
+    expect(typing, findsOneWidget);
+    late.complete(changes(api.initial = keeping(tenViews)));
+    await tester.pumpAndSettle();
+    await tapOn(tester, boxButton('Remove a view'));
+    await tapOn(tester, item('View d'));
+
+    // An older server answers. No private name stays.
+    api.initial = keeping(null);
+    api.streams.last.add(FeedWakeUp());
+    await tester.pump();
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(find.textContaining('View d'), findsNothing);
+    expect(hasFocus(viewButton()), isTrue);
+    await tapOn(tester, viewButton());
+    expect(offered(tester), hasLength(3));
+    semantics.dispose();
+  });
 
   testWidgets('PV18 Remove or cancel', (tester) async {
     final semantics = tester.ensureSemantics();

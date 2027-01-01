@@ -76,12 +76,16 @@ abstract final class SavedViews {
   /// Removes the caller's view [id], if they have it.
   static Future<void> remove(Session session, String id) => _asCaller(
     session,
-    (query, person) => query(
-      // An ID is compared as text, so a wrong one is no error.
-      'DELETE FROM incident_view '
-      'WHERE person_id=@person::uuid AND id::text=@id',
-      {'person': person, 'id': id},
-    ),
+    (query, person) async {
+      // PostgreSQL has no text with this character, so no view has the ID.
+      if (id.contains('\u0000')) return;
+      await query(
+        // An ID is compared as text, so a wrong one is no error.
+        'DELETE FROM incident_view '
+        'WHERE person_id=@person::uuid AND id::text=@id',
+        {'person': person, 'id': id},
+      );
+    },
   );
 
   /// The views of the person that [scope] is for, in the order of their names.
