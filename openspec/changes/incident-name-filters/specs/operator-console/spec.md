@@ -61,7 +61,7 @@ The console SHALL isolate each menu visit and typed prefix. Apply only current a
 
 #### Scenario: NF18 Slow, empty or failed lookup
 - **WHEN** a menu loads slowly, returns no names, receives busy, times out, is missing on an older server or rejects an overlong input
-- **THEN** distinguish loading, narrowing, more than 50, no names, no matches, busy, offline, failure and local input error as drawn. For zz keep `No team starts with "zz".` Keep fixed choices and the chosen name usable. Offer Try again for busy or failure. No silent retries. Before a link resolves show Chosen team, Chosen person, Chosen rule or Chosen source. Afterwards use Team not available, Person not available, Rule not available or Source not available for absent or hidden IDs alike. Never reflect an unverified identifier
+- **THEN** distinguish loading, narrowing, more than 50, no names, no matches, busy, offline, failure and local input error as drawn. For zz say `Nothing starts with "zz".` in all four menus. Keep fixed choices and the chosen name usable. Offer Try again for busy or failure. No silent retries. Before a link resolves show Chosen team, Chosen person, Chosen rule or Chosen source. Afterwards use Team not available, Person not available, Rule not available or Source not available for absent or hidden IDs alike. Never reflect an unverified identifier
 
 #### Scenario: NF19 Ignore obsolete lookups
 - **WHEN** the reader opens a menu and types A, B and A, then closes and reopens it, visits history, goes offline or changes the list while requests are outstanding

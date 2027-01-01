@@ -360,4 +360,4 @@ Counted the text between each MODIFIED heading and its first scenario separately
 
 ## Open Questions
 
-Keep `No team starts with "zz".` for now, substituting the typed prefix. The owner will decide with the plan whether to use `Nothing starts with "zz".` instead. Recommend the latter because the fixed choice just above also says No team. The coordinator owns the review record and any short text check. The owner still decides whether to approve this plan and build. No earlier answer grants that permission.
+All four menus say `Nothing starts with "zz".` with the typed prefix. The owner chose this on item 757 on 2027-01-01. The pictures keep the old message, an owner-approved difference. The coordinator owns the review record and any short text check. The owner still decides whether to approve this plan and build. No earlier answer grants that permission.
