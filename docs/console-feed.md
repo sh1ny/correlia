@@ -449,6 +449,8 @@ incidents of error and above, newest first:
   without a team form one group, and so do those without an owner. Two people with the same displayed address count as one owner.
   Ended incidents and updates outside the window are not in the map. The server always sends the
   map for a grouped query, also when it is empty.
+  Counting reads every match, so a grouped read costs a little more. On one test machine with 25,000
+  incidents and a million alert links, it added at most about 50 ms to one call. That is not a promise.
 - With `group: team`, each incident of a team carries `teamKey` and `teamName`, also in updates and also
   when it has ended. The key tells two teams with one name apart. Other queries leave both fields out.
 - If you sent `group` and the answer has no `groupCounts`, the server is older and ignored it. Do not use

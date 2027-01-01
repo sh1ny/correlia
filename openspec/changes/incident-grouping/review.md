@@ -21,6 +21,12 @@ On 2026-12-31 the owner answered on item 757:
 
 This covers the plan, the link words `group=none|team|rule|owner`, the additional pictures (states 1, 2 and 4 on the phone, 5 and 7) and the build. It does not cover the merge. `design.md` was written before these answers and still calls them open.
 
+On 2027-01-01 the owner answered about the four differences that `evidence/visual-review.md` lists:
+
+> May the four small differences from the drawing stay in grouping? -> Accept all four
+
+This covers those four only.
+
 ## Findings
 
 ### Critical (blocking)
