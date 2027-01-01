@@ -12,7 +12,7 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 - **THEN** the following calls reach their existing input and business rules:
   - Public: `codeSignIn.requestCode`, `codeSignIn.signIn`
   - Installer token: `firstAdmin.requestCode`, `firstAdmin.claim` (claim also requires the matching code)
-  - Viewer: `me.get`, `serverpod_auth_core.status.signOutDevice`, `alertConsole.snapshot`, `alertConsole.feed`, `alertConsole.wakeUps` (stream), `incidentConsole.snapshot`, `incidentConsole.feed`, `incidentConsole.members`, `incidentConsole.refresh`
+  - Viewer: `me.get`, `serverpod_auth_core.status.signOutDevice`, `alertConsole.snapshot`, `alertConsole.feed`, `alertConsole.wakeUps` (stream), `incidentConsole.snapshot`, `incidentConsole.feed`, `incidentConsole.members`, `incidentConsole.refresh`, `incidentConsole.choices`
   - Viewer: live Alerts and live Incidents including expanded members, no private note text
   - Incident operator, which SHALL mean operator rights on every incident named in the call according to team-access, and always includes an installation admin: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
   - Operator: `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
@@ -83,7 +83,7 @@ The next protected call after a committed installation role change, team members
 
 ### Requirement: Admission does not grant every row
 
-After normal admission the server SHALL apply team-access to `incidentConsole.snapshot`, `.members`, `.refresh`, `.feed`, `alertConsole.snapshot`, `alertConsole.feed` and stored inputs of `ruleSimulator.simulate`. Read the active person, installation role, memberships and data in one consistent view per read. Each subsequent request uses current rights. Keep the global data-free wake-up, session checks and admission for notes, actions, tools and queues unchanged.
+After normal admission the server SHALL apply team-access to `incidentConsole.snapshot`, `.members`, `.refresh`, `.feed`, `.choices`, `alertConsole.snapshot`, `alertConsole.feed` and stored inputs of `ruleSimulator.simulate`. Read the active person, installation role, memberships and data in one consistent view per read. Each subsequent request uses current rights. Keep the global data-free wake-up, session checks and admission for notes, actions, tools and queues unchanged.
 
 #### Scenario: TR5 Same session across a grant change
 - **WHEN** a read pauses after taking its database view and a second session removes membership, then grants it back after the next reads
