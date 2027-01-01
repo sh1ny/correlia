@@ -2477,6 +2477,7 @@ void main() {
     String? q,
     String? from,
     String? until,
+    ConsoleIncidentGroup? group,
   }) => ConsoleIncidentQuery(
     status: status,
     severity: severity,
@@ -2484,6 +2485,7 @@ void main() {
     q: q,
     from: from,
     until: until,
+    group: group,
   );
 
   /// Records what the console asks the browser to do with its history.
@@ -2631,6 +2633,75 @@ void main() {
     expect(incidents.queries.length, reads);
   });
 
+  testWidgets('SG1-G Grouped links and bad choices', (tester) async {
+    await useRealFont(tester);
+    for (final (path, query, link) in [
+      ('/incidents?group=none', choices(), '/incidents'),
+      ('/?group=team', choices(group: .team), '/incidents?group=team'),
+      (
+        '/incidents?%67roup=rule&sort=sev&st=all',
+        choices(group: .rule),
+        '/incidents?group=rule',
+      ),
+      (
+        '/incidents?group=owner&until=2026-12-30T14%3A10%3A00%2B01%3A00'
+            '&q=%20disk%20&sort=new&severity=error&st=open',
+        choices(
+          status: .open,
+          severity: .error,
+          sort: .newest,
+          q: 'disk',
+          until: '2026-12-30T13:10:00Z',
+          group: .owner,
+        ),
+        '/incidents?st=open&severity=error&sort=new&q=disk'
+            '&until=2026-12-30T13%3A10%3A00Z&group=owner',
+      ),
+      // A group stays in the link while only ended incidents show.
+      (
+        '/incidents?group=team&st=ended',
+        choices(status: .ended, group: .team),
+        '/incidents?st=ended&group=team',
+      ),
+    ]) {
+      final open = query.status != .ended;
+      incidents.initial = window(
+        [incident('1', status: open ? 'open' : 'resolved')],
+        matchedOpen: open ? 1 : 0,
+        matchedEnded: open ? 0 : 1,
+        reasons: {},
+        groupCounts: query.group == null ? null : {if (open) '1': 1},
+      );
+      // The choices last through the sign-in, and nothing reads before it.
+      session.who = null;
+      final reports = recordHistory(tester, path);
+      final before = incidents.queries.length;
+      final browser = await reload(tester, path);
+      expect(incidents.queries.length, before, reason: path);
+      await enterAs(tester, ada);
+      await tester.pumpAndSettle();
+      expect(incidents.queries.skip(before), [query], reason: path);
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(reports.toSet(), {('${Uri.parse(path)}', true)});
+      await tab(tester, 'alerts');
+      await tab(tester, 'incidents');
+      expect('${browser.value.uri}', link, reason: path);
+      expect(incidents.queries.skip(before), [query], reason: 'same choices');
+
+      // Back shows the received spelling and the same list again.
+      await browseTo(tester, browser, path);
+      expect(browser.value.uri, Uri.parse(path));
+      expect(incidents.queries.skip(before), [query], reason: 'same choices');
+      await browseTo(tester, browser, '/incidents?group=other');
+      expect(textFocused(tester, badLink), isTrue, reason: path);
+      expect(find.byType(IncidentListPage), findsNothing);
+      await browseTo(tester, browser, path);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(incidents.queries.last, query, reason: path);
+    }
+  });
+
   test('SG1 The server and the console read text and times alike', () {
     final cases =
         jsonDecode(
@@ -2758,7 +2829,7 @@ void main() {
 
     // From here to a link that cannot be read at all, its heading gets focus.
     await browseTo(tester, browser, path);
-    await browseTo(tester, browser, '/incidents?group=team');
+    await browseTo(tester, browser, '/incidents?group=other');
     await tester.pumpAndSettle();
     expect(textFocused(tester, badLink), isTrue);
   });
@@ -3341,8 +3412,12 @@ void main() {
       'q=${'a' * 129}',
       'q=a&%71=b',
       'q=a&q=%FF',
+      'group',
       'group=',
-      'group=team',
+      'group=Team',
+      'group=team&group=team',
+      'group=rule&%67roup=owner',
+      'group=other&from=yesterday',
       'from=2026-12-30&from=2026-12-31',
       'from=yesterday&team=storage',
     ]) {

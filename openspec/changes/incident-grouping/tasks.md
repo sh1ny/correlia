@@ -5,16 +5,16 @@
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
-| incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | red |
+| incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | green |
 | incident-list-query → Share the incident criteria without widening them | SG1 A link keeps its meaning | `correlia_flutter/test/console_shell_test.dart` | `SG1 A link keeps its meaning` | green |
-| incident-list-query → Share the incident criteria without widening them | SG1-G Grouped links and bad choices | `correlia_flutter/test/console_shell_test.dart` | `SG1-G Grouped links and bad choices` | red |
+| incident-list-query → Share the incident criteria without widening them | SG1-G Grouped links and bad choices | `correlia_flutter/test/console_shell_test.dart` | `SG1-G Grouped links and bad choices` | green |
 | incident-list-query → Group the selected open rows without changing the cut | SG5 One assignment per incident | `correlia_flutter/test/incident_console_test.dart` | `SG5 One assignment per incident` | red |
 | incident-list-query → Group the selected open rows without changing the cut | SG6 Groups across the cut | `correlia_server/test/db/incident_console_feed_test.dart` | `SG6 Groups across the cut` | green |
 | change-feed → Count readable open groups and label returned teams | SG7-G Quiet or concurrent changes | `correlia_server/test/db/incident_console_feed_test.dart` | `SG7-G Quiet or concurrent changes` | green |
 | change-feed → Count readable open groups and label returned teams | SG8-G Invisible competitors | `correlia_server/test/db/incident_console_feed_test.dart`, `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG8-G Invisible competitors` | green |
 | change-feed → Count readable open groups and label returned teams | SG9-G Wire choices | `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG9-G Wire choices` | green |
-| change-feed → Count readable open groups and label returned teams | SG10-G Mixed responses | `correlia_flutter/test/incident_feed_controller_test.dart` | `SG10-G Mixed responses` | red |
-| change-feed → Count readable open groups and label returned teams | SG11-G Quiet and busy grouped reads | `correlia_server/test/db/incident_console_read_budget_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG11-G Quiet and busy grouped reads` | red |
+| change-feed → Count readable open groups and label returned teams | SG10-G Mixed responses | `correlia_flutter/test/incident_feed_controller_test.dart` | `SG10-G Mixed responses` | green |
+| change-feed → Count readable open groups and label returned teams | SG11-G Quiet and busy grouped reads | `correlia_server/test/db/incident_console_read_budget_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG11-G Quiet and busy grouped reads` | green |
 | operator-console → Choose grouping without applying drafts | SG12-G Choose and clear | `correlia_flutter/test/console_shell_test.dart` | `SG12-G Choose and clear` | red |
 | operator-console → Choose grouping without applying drafts | SG15-G Reach the menu across folds | `correlia_flutter/test/incident_console_test.dart` | `SG15-G Reach the menu across folds` | red |
 | operator-console → Explain the group and the omissions | SG16-G Names and counts | `correlia_flutter/test/incident_console_test.dart` | `SG16-G Names and counts` | red |
@@ -32,8 +32,8 @@ Round one returned APPROVE_WITH_CHANGES without blockers. The coordinator owns t
 
 ## 2. Carry the choice through links and recovery
 
-- [ ] 2.1 Extend `correlia_flutter/test/incident_console_fakes.dart:54-81` so `window` accepts nullable `groupCounts`, distinguishing missing from empty. Write failing SG1-G, IQ6, SG10-G, SG11-G and SG18-G cases in the shell and controller suites. Replace the obsolete bad `group=team` examples at console_shell_test.dart:2761 and 3345 with a genuinely invalid value. Keep both error-focus directions, Show all after a draft and pasted-offset blur. Exercise duplicate decoded names, sign-in, Alerts, history, offline edits, A/B/A, stale errors and stale panel work.
-- [ ] 2.2 Extend readIncidentLink, incidentAddress and the existing response gate. Check absent maps with both older totals and reasons, no opens and Ended only. Pass IQ5/6, SG1, SG1-G, SG10-G, SG11-G, controller SG18-G, IQ14/15/17, SR1 through SR5 and SG14/18. Verify no poller, early badge, speech, cursor or retry effects. Update sharing examples in correlia_flutter/README.md and docs/sign-in.md.
+- [x] 2.1 Extend `correlia_flutter/test/incident_console_fakes.dart:54-81` so `window` accepts nullable `groupCounts`, distinguishing missing from empty. Write failing SG1-G, IQ6, SG10-G, SG11-G and SG18-G cases in the shell and controller suites. Replace the obsolete bad `group=team` examples at console_shell_test.dart:2761 and 3345 with a genuinely invalid value. Keep both error-focus directions, Show all after a draft and pasted-offset blur. Exercise duplicate decoded names, sign-in, Alerts, history, offline edits, A/B/A, stale errors and stale panel work.
+- [x] 2.2 Extend readIncidentLink, incidentAddress and the existing response gate. Check absent maps with both older totals and reasons, no opens and Ended only. Pass IQ5/6, SG1, SG1-G, SG10-G, SG11-G, controller SG18-G, IQ14/15/17, SR1 through SR5 and SG14/18. Verify no poller, early badge, speech, cursor or retry effects. Update sharing examples in correlia_flutter/README.md and docs/sign-in.md.
 
 ## 3. Operate Group in both layouts
 

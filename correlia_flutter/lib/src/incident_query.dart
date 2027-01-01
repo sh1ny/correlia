@@ -47,6 +47,7 @@ IncidentLink? readIncidentLink(Uri address) {
     return null;
   }
   var ConsoleIncidentQuery(:status, :severity, :sort) = defaultIncidentQuery;
+  ConsoleIncidentGroup? group;
   String? text, from, until;
   for (final MapEntry(:key, :value) in terms.entries) {
     switch ((key, value)) {
@@ -68,6 +69,14 @@ IncidentLink? readIncidentLink(Uri address) {
         sort = .newest;
       case ('sort', ['chg']):
         sort = .changed;
+      case ('group', ['none']):
+        group = null;
+      case ('group', ['team']):
+        group = .team;
+      case ('group', ['rule']):
+        group = .rule;
+      case ('group', ['owner']):
+        group = .owner;
       case ('q', [final value])
           when value.trim().isNotEmpty && searchFault(value.trim()) == null:
         text = value.trim();
@@ -89,6 +98,7 @@ IncidentLink? readIncidentLink(Uri address) {
       q: text,
       from: start?.utc ?? from,
       until: end?.utc ?? until,
+      group: group,
     ),
     valid:
         (start == null) == (from == null) &&
@@ -119,6 +129,7 @@ Uri incidentAddress(ConsoleIncidentQuery query) {
     'q': ?query.q,
     'from': ?query.from,
     'until': ?query.until,
+    'group': ?query.group?.name,
   };
   return Uri(path: '/incidents', queryParameters: terms.isEmpty ? null : terms);
 }
