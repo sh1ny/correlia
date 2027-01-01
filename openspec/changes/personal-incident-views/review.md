@@ -23,7 +23,21 @@ The owner answered on item 757:
 
 The answers cover, in this order, one button beside the title (V1), the three built-in views with at most ten own views, the question before removal, and a new console on an older server.
 
-**The owner has not yet approved the plan or the build.**
+Later on 2027-01-01 the owner answered on item 757:
+
+> Correlia personal views: build them in one pull request or two? -> Two: Views first, then the numbers with their own plan
+>
+> one button beside the title, or a row of tabs? -> Button, as drawn
+>
+> keep the three built-in views, and at most ten of your own? -> Yes, both
+>
+> ask "Remove this view?" before removing one? -> Yes, ask first
+>
+> a new console meets an older server that has no saved views. What should it show? -> The normal list: Built-in views work, saving is missing
+>
+> Correlia personal views: approve the plan and build it? -> Approve plan and build
+
+This covers the plan, the binding pictures and the build. It does not cover the merge, which gets its own question. `proposal.md`, `design.md` and `tasks.md` were written before the last answer and still call the plan and the build open.
 
 ## Findings
 
@@ -40,7 +54,7 @@ None open. Round 1 found about 845 lines the change does not need, and places in
 
 ### Suggestions
 
-One wording point is open. Two labels in diagram T3 of `design.md` still say "check session". The storage rules and PV10 correctly require only the active person row under the lock. The labels should say "lock active person" and "read ten".
+None open. The confirmation found two labels in diagram T3 of `design.md` that still said "check session". They now say "lock active person" and "read ten", in the reviewer's own words.
 
 Round 1 had four notes, on the timeout phrase, copies of the default choices, the sentence about stored search text, and counting statements in PV12. The plan covers all four.
 
