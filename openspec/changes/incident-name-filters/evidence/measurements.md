@@ -1,6 +1,6 @@
 # Measurements
 
-Measured on 2027-01-01 on the server code of group 4 (`3b3c8c51`). No server file changed afterwards. All timings are local and informative only. No test checks them.
+Measured on 2027-01-01 on the server code of group 4 (`3b3c8c51`). No server file changed afterwards. All timings are local and informative only. No test checks them. Everything here ran before WSL moved to another disk later that day. Nothing was measured again on the new, slower disk.
 
 ## Load test
 
