@@ -157,13 +157,22 @@ Only an admin can use these calls.
 |---|---|
 | `people.invite(email, role)` | Lets the address sign in as `viewer`, `incidentOperator` or `admin`. It sends no mail. |
 | `people.changeRole(email, role)` | Applies from the person's next call. They stay signed in. |
-| `people.remove(email)` | Ends every session and cancels an unused code. |
+| `people.remove(email)` | Ends every session, cancels an unused code and deletes the person's [saved incident views](#saved-incident-views). |
 
 To let a removed person back in, invite them again with the role they should have now. They need a new code.
 
 The last admin cannot be removed or given another role. Make someone else an admin first.
 
 A refused call returns a `PeopleException` with one of these reasons: `notAdmin`, `invalidEmail`, `alreadyInvited`, `notFound` or `lastAdmin`.
+
+### Saved incident views
+
+Each person can save the choices of the incident list under a name. Only that person can read, save or remove them through Correlia. An admin cannot see them either.
+
+- Changing a role or signing out keeps them.
+- `people.remove` deletes them. Inviting the person again starts an empty list.
+- They are in the database and in every backup of it, with the names and the search texts as the person typed them. Anyone who can read the database or a backup can read them. Protect a backup like the accounts in it.
+- Restoring an older backup brings back the views it has, also those removed since. Remove a person again if they left after that backup.
 
 ## Manage teams
 

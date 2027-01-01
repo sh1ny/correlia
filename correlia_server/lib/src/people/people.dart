@@ -140,11 +140,11 @@ abstract final class People {
   });
 
   /// Ends the access of the active person with [email]: their role, every team
-  /// role, every session and any unused code.
+  /// role, every saved view, every session and any unused code.
   ///
-  /// The person stays locked until all of that commits. [setTeamRole] takes the
-  /// same lock and checks that they are still active, or a role could outlive
-  /// the removal.
+  /// The person stays locked until all of that commits. [setTeamRole] and a
+  /// change of saved views take the same lock and check that they are still
+  /// active, or a role or view could outlive the removal.
   static Future<void> remove(Session session, String email) =>
       _asAdmin(session, email, (tx, address, person, admins) async {
         final target = _activePerson(person);
@@ -154,11 +154,13 @@ abstract final class People {
           target.copyWith(active: false),
           transaction: tx,
         );
-        await session.db.unsafeExecute(
-          'DELETE FROM team_member WHERE person_id=@person::uuid',
-          parameters: QueryParameters.named({'person': target.id!.uuid}),
-          transaction: tx,
-        );
+        for (final table in ['team_member', 'incident_view']) {
+          await session.db.unsafeExecute(
+            'DELETE FROM $table WHERE person_id=@person::uuid',
+            parameters: QueryParameters.named({'person': target.id!.uuid}),
+            transaction: tx,
+          );
+        }
         await EmailAccountOtpLoginRequest.db.deleteWhere(
           session,
           where: (t) => t.email.equals(address),

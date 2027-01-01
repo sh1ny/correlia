@@ -936,7 +936,10 @@ void main() {
         final cutover = release.run(
           () => applySchemaSteps(
             installer,
-            schemaSteps,
+            [
+              for (final step in schemaSteps)
+                if (step.version <= 30) step,
+            ],
             stepTimeoutInSecondsForTest: const Duration(minutes: 5).inSeconds,
             beforeStepForTest: (tx, step) async {
               expect(step.version, 30);

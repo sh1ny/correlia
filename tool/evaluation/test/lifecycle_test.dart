@@ -79,7 +79,7 @@ void main() {
       final session = await install.startSignedIn();
       expect(
         await install.sql('SELECT max(version) FROM correlia_schema_versions'),
-        '30',
+        '31',
       );
       final web = await install.http(18082, '/incidents');
       expect(web.status, 200);
@@ -165,7 +165,7 @@ services:
     await startup;
     expect(
       await install.sql('SELECT max(version) FROM correlia_schema_versions'),
-      '30',
+      '31',
     );
     expect(
       (await install.http(

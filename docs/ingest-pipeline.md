@@ -514,6 +514,22 @@ and incident members, and `namespaceSourceName` on incidents. The IDs are still 
 program that refuses unknown fields must accept these before you upgrade. A missing field
 means that the source has no name.
 
+### Upgrade for saved incident views
+
+Upgrade offline. Stop every Correlia process, back up PostgreSQL and start one upgraded
+process. Start the others after it is ready and step 0031 is recorded, then reload open
+consoles. Never run both versions at the same time, because an older process does not delete
+the saved views of a person it removes.
+
+Step 0031 adds one empty table, `incident_view`, and changes no stored rows. Creating its
+reference to `person` blocks changes to people for a moment. If something holds such a change
+for more than 30 seconds, the step fails and leaves no table and no version record. End that
+change and start the process again.
+
+Programs that read the incident list get a new optional field, `savedViews`. A program that
+refuses unknown fields must accept it before you upgrade. To go back, stop everything and
+restore the whole backup. You lose everything received and every view saved since.
+
 ### The team key of an alert
 
 Correlia stores the `team` label of an alert in `alerts.team_id`, taken from the event after
@@ -649,7 +665,8 @@ the outbox statement triggers on the parent and children, `activity`,
 [the architecture](../openspec/architecture.md), including indirect
 cascades and time-qualified references. Once schema step 0025 is applied, also preserve
 `incident_notes` and `incident_operator_requests`. Once step 0027 is applied, also preserve
-`team`, `team_member`, `incidents.team_id` and their constraints. Once step 0028 is applied, also
+`team`, `team_member`, `incidents.team_id` and their constraints. Once step 0031 is applied, also
+preserve `incident_view`. Once step 0028 is applied, also
 preserve `alerts.team_id` and `alerts_firing_id_idx`, next to `silent_tombstone` and
 `alerts_silent_tombstone_idx` on the same table. Correlia does not rebuild a lost index, because
 the step is already recorded. Inspect any other unmanaged exceptions

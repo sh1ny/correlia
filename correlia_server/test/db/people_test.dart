@@ -11,6 +11,7 @@ import 'package:correlia_server/src/people/code_sign_in.dart';
 import 'package:correlia_server/src/people/people.dart';
 import 'package:correlia_server/src/people/sign_in_module.dart';
 import 'package:serverpod/serverpod.dart';
+import 'package:serverpod_auth_idp_server/core.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
@@ -36,7 +37,9 @@ void main() {
         mail = RecordingMail();
         initializeSignIn(session.serverpod, mail);
         await initializeIngestSchema(session);
-        await session.db.unsafeExecute('DELETE FROM team_member');
+        await session.db.unsafeSimpleExecute(
+          'DELETE FROM team_member; DELETE FROM incident_view',
+        );
         await PersonRow.db.deleteWhere(
           session,
           where: (t) => Constant.bool(true),
@@ -93,6 +96,24 @@ void main() {
           email,
           mail.codeFor(email),
         )).token;
+      }
+
+      /// Runs [body] while every change of a person fails at the commit, after
+      /// everything else in its transaction.
+      Future<void> refusingCommit(Future<void> Function() body) async {
+        await session.db.unsafeSimpleExecute('''
+CREATE FUNCTION refuse_removal() RETURNS trigger LANGUAGE plpgsql AS \$\$
+BEGIN RAISE EXCEPTION 'removal refused by the test'; END \$\$;
+CREATE CONSTRAINT TRIGGER refuse_removal AFTER UPDATE ON person
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
+''');
+        try {
+          await body();
+        } finally {
+          await session.db.unsafeExecute(
+            'DROP FUNCTION refuse_removal CASCADE',
+          );
+        }
       }
 
       test('role follows the same person', () async {
@@ -200,6 +221,52 @@ void main() {
         expect((current.id, current.role), (first.id, PersonRole.viewer));
       });
 
+      test('PV9 Removal and return', () async {
+        final person = await addPerson(session, _ann, role: PersonRole.admin);
+        final ann = by(person);
+        final sam = await addPerson(session, _sam);
+        for (final (who, name) in [(person, 'Ann'), (sam, 'Sam')]) {
+          await session.db.unsafeExecute(
+            'INSERT INTO incident_view (person_id,name,description) '
+            "VALUES ('${who.id}','$name','/incidents')",
+          );
+        }
+        Future<List<Object?>> views() async => [
+          for (final row in await session.db.unsafeQuery(
+            'SELECT name FROM incident_view ORDER BY name',
+          ))
+            row[0],
+        ];
+
+        await People.changeRole(ann, _sam, PersonRole.incidentOperator);
+        final signedIn = (await authenticate(session, await signIn(_sam)))!;
+        await AuthServices.instance.tokenManager.revokeToken(
+          session,
+          tokenId: signedIn.authId,
+        );
+        await expectLater(
+          People.remove(by(sam), _sam),
+          refusedAs(PeopleRefusal.notAdmin),
+        );
+        await expectLater(
+          People.remove(ann, _ann),
+          refusedAs(PeopleRefusal.lastAdmin),
+        );
+        await refusingCommit(
+          () => expectLater(
+            People.remove(ann, _sam),
+            throwsA(isA<DatabaseException>()),
+          ),
+        );
+        expect(await views(), ['Ann', 'Sam']);
+
+        await People.remove(ann, _sam);
+        expect(await views(), ['Ann']);
+        await People.invite(ann, _sam, PersonRole.viewer);
+        expect((await find(_sam)).id, sam.id);
+        expect(await views(), ['Ann']);
+      });
+
       test('P11 Failed removal preserves grants', () async {
         final person = await addPerson(session, _ann, role: PersonRole.admin);
         final ann = by(person);
@@ -214,23 +281,12 @@ void main() {
         final token = await signIn(_sam);
         await CodeSignIn.requestCode(session, _sam);
 
-        // Fails at the commit, after every change the removal makes.
-        await session.db.unsafeSimpleExecute('''
-CREATE FUNCTION refuse_removal() RETURNS trigger LANGUAGE plpgsql AS \$\$
-BEGIN RAISE EXCEPTION 'removal refused by the test'; END \$\$;
-CREATE CONSTRAINT TRIGGER refuse_removal AFTER UPDATE ON person
-DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
-''');
-        try {
-          await expectLater(
+        await refusingCommit(
+          () => expectLater(
             People.remove(ann, _sam),
             throwsA(isA<DatabaseException>()),
-          );
-        } finally {
-          await session.db.unsafeExecute(
-            'DROP FUNCTION refuse_removal CASCADE',
-          );
-        }
+          ),
+        );
         await expectLater(
           People.remove(ann, _ann),
           refusedAs(PeopleRefusal.lastAdmin),

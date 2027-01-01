@@ -22,8 +22,8 @@
 | incident-views → Open only a complete supported description | PV5 All applied choices | `correlia_flutter/test/incident_query_test.dart` | `PV5 All applied choices` | red |
 | incident-views → Open only a complete supported description | PV6 No partial opening | `correlia_flutter/test/incident_query_test.dart` | `PV6 No partial opening` | red |
 | incident-views → Open only a complete supported description | PV7 Lost choice | `correlia_flutter/test/console_shell_test.dart` | `PV7 Lost choice` | red |
-| incident-views → Install private storage without rewriting incidents | PV8 Fresh and restored databases | `correlia_server/test/db/incident_views_test.dart` | `PV8 Fresh and restored databases` | red |
-| people → Remove personal incident views with the account | PV9 Removal and return | `correlia_server/test/db/people_test.dart` | `PV9 Removal and return` | red |
+| incident-views → Install private storage without rewriting incidents | PV8 Fresh and restored databases | `correlia_server/test/db/incident_views_test.dart` | `PV8 Fresh and restored databases` | green |
+| people → Remove personal incident views with the account | PV9 Removal and return | `correlia_server/test/db/people_test.dart` | `PV9 Removal and return` | green |
 | people → Remove personal incident views with the account | PV10 Removal during a save | `correlia_server/test/db/incident_views_test.dart` | `PV10 Removal during a save` | red |
 | change-feed → Return private choices with incident windows | PV11 Private projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV11 Private projection` | red |
 | change-feed → Return private choices with incident windows | PV12 Bounded projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV12 Bounded projection` | red |
@@ -45,9 +45,9 @@ For red rows demonstrate the intended failure first, then turn the row green wit
 
 ## 1. Install and erase personal storage
 
-- [ ] 1.1 Start PV8 red using team_access_schema_test.dart and schema_step_test.dart patterns. Cover fresh and restored populated step 30, held writer, controlled lock refusal, rollback, release and restart. Keep the fixture private and record outcomes for 5.2. No second rehearsal.
-- [ ] 1.2 Start PV9 red in people_test.dart. Seed private rows directly and check role changes, sign-out, refused and rolled back removal, the last admin, successful removal, reinvitation and isolation.
-- [ ] 1.3 Add and register step 31, the personal FK and composite key. Delete in People.remove. Update the ownership row and SQL exceptions in openspec/architecture.md, step 0031 in docs/ingest-pipeline.md and backup contents and restore consequences in docs/sign-in.md. Update both step expectations in tool/evaluation/test/lifecycle_test.dart:82,168 for CI. Limit the step 30 cutover in correlia_server/test/db/correlation_publication_test.dart:928-957 to steps through 30. Pass PV8/9, schema_step_test.dart and the affected publication and removal cases. No managed migration snapshots.
+- [x] 1.1 Start PV8 red using team_access_schema_test.dart and schema_step_test.dart patterns. Cover fresh and restored populated step 30, held writer, controlled lock refusal, rollback, release and restart. Keep the fixture private and record outcomes for 5.2. No second rehearsal.
+- [x] 1.2 Start PV9 red in people_test.dart. Seed private rows directly and check role changes, sign-out, refused and rolled back removal, the last admin, successful removal, reinvitation and isolation.
+- [x] 1.3 Add and register step 31, the personal FK and composite key. Delete in People.remove. Update the ownership row and SQL exceptions in openspec/architecture.md, step 0031 in docs/ingest-pipeline.md and backup contents and restore consequences in docs/sign-in.md. Update both step expectations in tool/evaluation/test/lifecycle_test.dart:82,168 for CI. Limit the step 30 cutover in correlia_server/test/db/correlation_publication_test.dart:928-957 to steps through 30. Pass PV8/9, schema_step_test.dart and the affected publication and removal cases. No managed migration snapshots.
 
 ## 2. Write private copies and return them with the list
 
