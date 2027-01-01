@@ -3,7 +3,7 @@ enum CallRule {
   /// Nobody has to be signed in. The rules of the call itself answer.
   open,
 
-  /// Every active person, about their own session only.
+  /// Every active person, about their own session or saved views only.
   self,
 
   /// Every active person, limited to the work their teams may see.
@@ -48,6 +48,8 @@ const approvedCalls = <String, CallRule>{
   'incidentConsole.feed': .read,
   'incidentConsole.members': .read,
   'incidentConsole.refresh': .read,
+  'incidentConsole.removeView': .self,
+  'incidentConsole.saveView': .self,
   'incidentConsole.snapshot': .read,
   'incidentOperator.acknowledge': .work,
   'incidentOperator.addNote': .work,

@@ -589,6 +589,54 @@ class Endpoints extends _is.EndpointDispatch {
                         includeRelated: params['includeRelated'],
                       ),
         ),
+        'saveView': _is.MethodConnector(
+          name: 'saveView',
+          params: {
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'description': _is.ParameterDescription(
+              name: 'description',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .saveView(
+                        session,
+                        params['name'],
+                        params['description'],
+                      ),
+        ),
+        'removeView': _is.MethodConnector(
+          name: 'removeView',
+          params: {
+            'id': _is.ParameterDescription(
+              name: 'id',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .removeView(
+                        session,
+                        params['id'],
+                      ),
+        ),
       },
     );
     connectors['incidentOperator'] = _is.EndpointConnector(

@@ -23,3 +23,6 @@ fields:
   ### the caller may read them. Empty for `mine`, `none`, `free` and `me` alone.
   ### Null without these restrictions and from an older server.
   selectedNames: List<ConsoleNameChoice>?
+  ### The caller's own saved views in the order of their names, at most ten.
+  ### Null from an older server.
+  savedViews: List<ConsoleSavedView>?

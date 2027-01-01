@@ -1,0 +1,8 @@
+### One incident list that the caller saved under a name.
+class: ConsoleSavedView
+fields:
+  ### Means something only together with the signed-in person.
+  id: String
+  name: String
+  ### The address of the list, as the console wrote it.
+  description: String

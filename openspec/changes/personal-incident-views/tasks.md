@@ -4,29 +4,29 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | red |
-| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | red |
+| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | green |
+| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | green |
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
 | call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
 | call-access → Exact access list | LP5 Production request | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
 | call-access → Exact access list | H15 No privilege from the site | `tool/evaluation/test/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
 | call-access → Exact access list | H16 Revoked live access | `tool/evaluation/test/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
 | call-access → Exact access list | AC13 Team rights stop at the incident | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC13 Team rights stop at the incident` | green |
-| call-access → Exact access list | AC15 Team administration is installation wide | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | red |
-| call-access → Exact access list | AC16 All calls and streams | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | red |
+| call-access → Exact access list | AC15 Team administration is installation wide | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | green |
+| call-access → Exact access list | AC16 All calls and streams | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | green |
 | call-access → Exact access list | AC17 No resource bypass | `correlia_server/test/e2e/team_access_e2e_test.dart` | `AC17 No resource bypass` | green |
-| incident-views → Keep views private to one person | PV1 Private even from admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `PV1 Private even from admins` | red |
-| incident-views → Keep views private to one person | PV2 Names and limits | `correlia_server/test/db/incident_views_test.dart` | `PV2 Names and limits` | red |
-| incident-views → Keep views private to one person | PV3 Competing devices | `correlia_server/test/db/incident_views_test.dart` | `PV3 Competing devices` | red |
-| incident-views → Keep views private to one person | PV4 Bounded private data | `correlia_server/test/db/incident_views_test.dart` | `PV4 Bounded private data` | red |
+| incident-views → Keep views private to one person | PV1 Private even from admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `PV1 Private even from admins` | green |
+| incident-views → Keep views private to one person | PV2 Names and limits | `correlia_server/test/db/incident_views_test.dart` | `PV2 Names and limits` | green |
+| incident-views → Keep views private to one person | PV3 Competing devices | `correlia_server/test/db/incident_views_test.dart` | `PV3 Competing devices` | green |
+| incident-views → Keep views private to one person | PV4 Bounded private data | `correlia_server/test/db/incident_views_test.dart` | `PV4 Bounded private data` | green |
 | incident-views → Open only a complete supported description | PV5 All applied choices | `correlia_flutter/test/incident_query_test.dart` | `PV5 All applied choices` | red |
 | incident-views → Open only a complete supported description | PV6 No partial opening | `correlia_flutter/test/incident_query_test.dart` | `PV6 No partial opening` | red |
 | incident-views → Open only a complete supported description | PV7 Lost choice | `correlia_flutter/test/console_shell_test.dart` | `PV7 Lost choice` | red |
 | incident-views → Install private storage without rewriting incidents | PV8 Fresh and restored databases | `correlia_server/test/db/incident_views_test.dart` | `PV8 Fresh and restored databases` | green |
 | people → Remove personal incident views with the account | PV9 Removal and return | `correlia_server/test/db/people_test.dart` | `PV9 Removal and return` | green |
-| people → Remove personal incident views with the account | PV10 Removal during a save | `correlia_server/test/db/incident_views_test.dart` | `PV10 Removal during a save` | red |
-| change-feed → Return private choices with incident windows | PV11 Private projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV11 Private projection` | red |
-| change-feed → Return private choices with incident windows | PV12 Bounded projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV12 Bounded projection` | red |
+| people → Remove personal incident views with the account | PV10 Removal during a save | `correlia_server/test/db/incident_views_test.dart` | `PV10 Removal during a save` | green |
+| change-feed → Return private choices with incident windows | PV11 Private projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV11 Private projection` | green |
+| change-feed → Return private choices with incident windows | PV12 Bounded projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV12 Bounded projection` | green |
 | operator-console → Apply personal views as complete incident choices | PV13 Built-in queries | `correlia_flutter/test/console_shell_test.dart` | `PV13 Built-in queries` | red |
 | operator-console → Apply personal views as complete incident choices | PV14 History and edits | `correlia_flutter/test/console_shell_test.dart` | `PV14 History and edits` | red |
 | operator-console → Apply personal views as complete incident choices | PV15 Same criteria twice | `correlia_flutter/test/incident_console_test.dart` | `PV15 Same criteria twice` | red |
@@ -51,9 +51,9 @@ For red rows demonstrate the intended failure first, then turn the row green wit
 
 ## 2. Write private copies and return them with the list
 
-- [ ] 2.1 Start AC1, AC2, AC16 and PV1 red through the protected call table and real sessions. Include both methods, anonymous, inactive, viewer, operator, outsider, conflicting grants, admin, wrong owner, absent ID and bad input. Reuse the call fixture and sign_in_registry_test.dart.
-- [ ] 2.2 Start PV2/3/4/10 and PV11/12 red in the mapped database files. Use barriers for both removal orders, two devices, nine rows, duplicate before quota, equal criteria, stale IDs, rollback, ten text descriptions and a held read. Cover 4096 and 4097 bytes, malformed inputs, SQL punctuation, controls and Dart lowercase including ALL INCIDENTS. Check activity without a silence timeout. Count statements with zero and ten views on both list paths, not elapsed time.
-- [ ] 2.3 Implement both admitted methods, C1, active person row lock, Dart name checks and sorting, private record and optional window field. Regenerate server, client, dispatch and helpers. Bind the projection to ListScope in the existing budget. Pass 2.1 and 2.2. Run green access rows in their mapped files except HTTPS in group 5. Check the registry, read budget, older client request and decoder. Document calls and privacy in docs/console-feed.md.
+- [x] 2.1 Start AC1, AC2, AC16 and PV1 red through the protected call table and real sessions. Include both methods, anonymous, inactive, viewer, operator, outsider, conflicting grants, admin, wrong owner, absent ID and bad input. Reuse the call fixture and sign_in_registry_test.dart.
+- [x] 2.2 Start PV2/3/4/10 and PV11/12 red in the mapped database files. Use barriers for both removal orders, two devices, nine rows, duplicate before quota, equal criteria, stale IDs, rollback, ten text descriptions and a held read. Cover 4096 and 4097 bytes, malformed inputs, SQL punctuation, controls and Dart lowercase including ALL INCIDENTS. Check activity without a silence timeout. Count statements with zero and ten views on both list paths, not elapsed time.
+- [x] 2.3 Implement both admitted methods, C1, active person row lock, Dart name checks and sorting, private record and optional window field. Regenerate server, client, dispatch and helpers. Bind the projection to ListScope in the existing budget. Pass 2.1 and 2.2. Run green access rows in their mapped files except HTTPS in group 5. Check the registry, read budget, older client request and decoder. Document calls and privacy in docs/console-feed.md.
 
 ## 3. Use current choices and the existing queue
 

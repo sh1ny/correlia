@@ -10,6 +10,7 @@ import '../generated/protocol.dart';
 import '../people/team_access.dart';
 import 'incident_read_budget.dart';
 import 'incident_search.dart';
+import 'saved_views.dart';
 
 const _tenant = 'default';
 const _windowLimit = 500;
@@ -557,6 +558,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         selectedNames: search.hasNames
             ? await _selected(search.names, scope)
             : null,
+        savedViews: await SavedViews.read(_sql, scope),
       ),
       current,
     );

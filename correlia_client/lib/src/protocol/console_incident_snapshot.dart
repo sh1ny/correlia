@@ -14,6 +14,7 @@ import 'package:correlia_client/src/protocol/protocol.dart' as _iowdjkrj;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'console_incident_view.dart' as _iot3u54s;
 import 'console_name_choice.dart' as _i1l4j51g;
+import 'console_saved_view.dart' as _iul13qe1;
 
 abstract class ConsoleIncidentSnapshot
     implements _isc.SerializableModel, _isc.ProtocolSerialization {
@@ -31,6 +32,7 @@ abstract class ConsoleIncidentSnapshot
     this.summaryMatches,
     this.groupCounts,
     this.selectedNames,
+    this.savedViews,
   });
 
   factory ConsoleIncidentSnapshot({
@@ -47,6 +49,7 @@ abstract class ConsoleIncidentSnapshot
     Map<String, bool>? summaryMatches,
     Map<String, int>? groupCounts,
     List<_i1l4j51g.ConsoleNameChoice>? selectedNames,
+    List<_iul13qe1.ConsoleSavedView>? savedViews,
   }) = _ConsoleIncidentSnapshotImpl;
 
   factory ConsoleIncidentSnapshot.fromJson(
@@ -80,6 +83,11 @@ abstract class ConsoleIncidentSnapshot
           ? null
           : _iowdjkrj.Protocol().deserialize<List<_i1l4j51g.ConsoleNameChoice>>(
               jsonSerialization['selectedNames'],
+            ),
+      savedViews: jsonSerialization['savedViews'] == null
+          ? null
+          : _iowdjkrj.Protocol().deserialize<List<_iul13qe1.ConsoleSavedView>>(
+              jsonSerialization['savedViews'],
             ),
     );
   }
@@ -120,6 +128,10 @@ abstract class ConsoleIncidentSnapshot
   /// Null without these restrictions and from an older server.
   List<_i1l4j51g.ConsoleNameChoice>? selectedNames;
 
+  /// The caller's own saved views in the order of their names, at most ten.
+  /// Null from an older server.
+  List<_iul13qe1.ConsoleSavedView>? savedViews;
+
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -139,6 +151,8 @@ abstract class ConsoleIncidentSnapshot
     Map<String, int>? groupCounts = const _isc.$UndefinedMap<String, int>(),
     List<_i1l4j51g.ConsoleNameChoice>? selectedNames =
         const _isc.$UndefinedList<_i1l4j51g.ConsoleNameChoice>(),
+    List<_iul13qe1.ConsoleSavedView>? savedViews =
+        const _isc.$UndefinedList<_iul13qe1.ConsoleSavedView>(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -158,6 +172,8 @@ abstract class ConsoleIncidentSnapshot
       if (groupCounts != null) 'groupCounts': groupCounts?.toJson(),
       if (selectedNames != null)
         'selectedNames': selectedNames?.toJson(valueToJson: (v) => v.toJson()),
+      if (savedViews != null)
+        'savedViews': savedViews?.toJson(valueToJson: (v) => v.toJson()),
     };
   }
 
@@ -179,6 +195,10 @@ abstract class ConsoleIncidentSnapshot
       if (groupCounts != null) 'groupCounts': groupCounts?.toJson(),
       if (selectedNames != null)
         'selectedNames': selectedNames?.toJson(
+          valueToJson: (v) => v.toJsonForProtocol(),
+        ),
+      if (savedViews != null)
+        'savedViews': savedViews?.toJson(
           valueToJson: (v) => v.toJsonForProtocol(),
         ),
     };
@@ -207,6 +227,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     Map<String, bool>? summaryMatches,
     Map<String, int>? groupCounts,
     List<_i1l4j51g.ConsoleNameChoice>? selectedNames,
+    List<_iul13qe1.ConsoleSavedView>? savedViews,
   }) : super._(
          rows: rows,
          openTotal: openTotal,
@@ -221,6 +242,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
          summaryMatches: summaryMatches,
          groupCounts: groupCounts,
          selectedNames: selectedNames,
+         savedViews: savedViews,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
@@ -243,6 +265,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     Map<String, int>? groupCounts = const _isc.$UndefinedMap<String, int>(),
     List<_i1l4j51g.ConsoleNameChoice>? selectedNames =
         const _isc.$UndefinedList<_i1l4j51g.ConsoleNameChoice>(),
+    List<_iul13qe1.ConsoleSavedView>? savedViews =
+        const _isc.$UndefinedList<_iul13qe1.ConsoleSavedView>(),
   }) {
     return ConsoleIncidentSnapshot(
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
@@ -280,6 +304,9 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
       selectedNames: selectedNames is _isc.UndefinedSentinel
           ? this.selectedNames?.map((e0) => e0.copyWith()).toList()
           : selectedNames,
+      savedViews: savedViews is _isc.UndefinedSentinel
+          ? this.savedViews?.map((e0) => e0.copyWith()).toList()
+          : savedViews,
     );
   }
 }

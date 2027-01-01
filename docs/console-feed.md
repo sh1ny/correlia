@@ -412,6 +412,31 @@ can filter incidents by:
   and a million alert links, one call took about 0.2 to 0.3 seconds, and a list filtered by a source with most
   of the alerts took about 0.1 seconds longer for an admin. That is not a promise.
 
+### Saved incident views
+
+Every `snapshot` and the `window` of every `feed` has `savedViews`, the views that the signed-in
+person saved. Each has an `id`, a `name` and a `description`, and they come in the order of their
+names. The list is empty when the person saved none. An older server leaves the field out.
+
+- `incidentConsole.saveView(name, description)` saves one view. The name has 1 to 64 characters after
+  spaces at both ends are removed, and no control characters. The description is the address of the
+  list, such as `/incidents?st=open&q=disk`, with up to 4,096 bytes. Correlia keeps it as sent and
+  does not check what it names.
+- `incidentConsole.removeView(id)` removes one view. It also succeeds when the ID is wrong, already
+  removed or someone else's, and then it removes nothing.
+- A refused save gives one code, the first of `invalid_view_name`, `invalid_view_description`,
+  `duplicate_view_name` and `view_limit`. Two names that differ only in upper and lower case are the
+  same. "All incidents", "Waiting for my teams" and "Acknowledged by me" are always taken. Each
+  person can have ten views.
+- If the answer to a save does not arrive, read the list again before you repeat it. The view may
+  have been saved.
+
+Nobody can read or change another person's views with these calls, and an admin cannot either. A view
+gives no access: whoever opens its address sees only what their own roles allow. Saving and removing
+add no activity and send no wake-up, so other open consoles of the same person show the change at
+their next read. [Saved incident views](sign-in.md#saved-incident-views) describes what removing a
+person and restoring a backup do to them.
+
 ### Incident list query
 
 Both list calls take an optional `query`. It has three required fields:

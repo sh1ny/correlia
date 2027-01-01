@@ -21,6 +21,8 @@ incidentConsole:
   - choices:
   - members:
   - refresh:
+  - saveView:
+  - removeView:
 incidentOperator:
   - acknowledge:
   - unacknowledge:
