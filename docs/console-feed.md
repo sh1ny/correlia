@@ -220,21 +220,30 @@ displayed members. A related incident number links to that incident only if
 it is in the current list.
 
 Above the list you choose which incidents it shows and in which order. A list narrower than
-680 px keeps the three choices behind **Filters**. That width grows with the text size of the browser.
+680 px keeps the four choices behind **Filters**. That width grows with the text size of the browser.
 
 | Choice | Values |
 |---|---|
 | Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
 | Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
 | Order | **Most severe first**, **Newest first**, **Last change first** |
+| Group | **Not grouped**, **By team**, **By rule**, **By owner** |
 
 - A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
-  status and severity and keeps the order.
+  status, severity, search and opening time and keeps the order and the group.
 - Severity compares the current severity of an open incident and the peak severity of an ended one, so
   a resolved incident can match **Critical only** although its row now shows no severity.
   Unknown counts as below warning.
 - The order applies to open incidents. Ended ones follow them, last change first.
-- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new`. You can
+- A group puts open incidents with the same team, rule or owner together under a heading. The group with
+  the first incident in the chosen order comes first. Inside a group the order stays as chosen. Ended incidents
+  follow without headings.
+- The number in a heading counts every open incident of the group that matches. "2 of 4 shown" means
+  that the other two are behind the limit of 500. If a whole group is behind it, the last line says "At
+  least one group is missing."
+- If two teams have the same name, their headings also show the team key. Incidents without a team
+  come under **No team** and those without an owner under **Not acknowledged**.
+- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new&group=team`. You can
   bookmark or send it. Everyone who opens it sees only the incidents they may read. If the console does not
   understand an address, it shows no incidents and offers **Show all incidents**.
 - Incidents and Alerts have separate filters. The numbers in the navigation count everything you may

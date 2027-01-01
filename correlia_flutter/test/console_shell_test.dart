@@ -2985,6 +2985,116 @@ void main() {
     expect(browser.value.uri, Uri.parse('/incidents?q=late'));
   });
 
+  testWidgets('SG18-G Recovery and replacement', (tester) async {
+    await useRealFont(tester);
+    ConsoleIncidentView of(String id, String? team, String? name) =>
+        incident(id).copyWith(teamKey: team, teamName: name);
+    final rest = [
+      of('1041', 'net', 'Network'),
+      of('1039', null, null),
+      of('1037', null, null),
+    ];
+    ConsoleIncidentSnapshot answer(
+      List<ConsoleIncidentView> rows, {
+      String stamp = 'a',
+    }) => window(
+      rows,
+      matchedOpen: rows.length,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {for (final row in rows) row.id: 1},
+      stamp: stamp,
+    );
+    final all = answer([of('1042', 'storage', 'Storage'), ...rest]);
+    incidents.initial = all;
+    const path = '/incidents?group=team';
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+    final headings = find.byType(IncidentGroupHeading);
+    expect(headings, findsNWidgets(3));
+    Future<void> disconnect() async {
+      for (final list in [alerts.streams, incidents.streams]) {
+        list.last.addError(TimeoutException('transport gone'));
+      }
+      await settle(tester);
+      expect(find.text('Offline'), findsOneWidget);
+    }
+
+    // Unchanged choices keep the headings until the answer after the check.
+    await disconnect();
+    expect(headings, findsNWidgets(3));
+    await retryAfter(tester, 1);
+    expect(find.text('Live'), findsOneWidget);
+    expect(headings, findsNWidgets(3));
+
+    // Another choice clears them at once and reads only after the check.
+    await disconnect();
+    var reads = incidents.queries.length;
+    for (final index in [2, 3]) {
+      await tapOn(tester, find.bySemanticsLabel(RegExp('^Group: ')));
+      await tapOn(tester, find.byType(MenuItemButton).at(index));
+      expect(headings, findsNothing);
+    }
+    expect('${browser!.value.uri}', '/incidents?group=owner');
+    expect(incidents.queries.length, reads);
+    await retryAfter(tester, 1);
+    expect(incidents.queries.skip(reads).toSet(), {choices(group: .owner)});
+    expect(find.text('Live'), findsOneWidget);
+
+    // Other rights drop names, drafts, selection and focus before the reload.
+    await browseTo(tester, browser, path);
+    await tester.pumpAndSettle();
+    await enter(tester, 'Search incidents', 'draft');
+    await tapOn(tester, find.byKey(const ValueKey('incident-1042')));
+    final storage = find.textContaining('Storage', findRichText: true);
+    expect(storage, findsOneWidget);
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion).first)
+        .selectAll();
+    await tester.pumpAndSettle();
+    final fresh = Completer<ConsoleIncidentSnapshot>();
+    incidents
+      ..initial = answer(rest, stamp: 'b')
+      ..nextSnapshot = () => fresh.future;
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    await check(tester, 'incidents');
+    expect(headings, findsNothing);
+    expect(storage, findsNothing);
+    expect(find.byType(IncidentRow), findsNothing);
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    fresh.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final row in tester.widgetList<IncidentRow>(
+          find.byType(IncidentRow),
+        ))
+          row.row.id,
+      ],
+      ['1041', '1039', '1037'],
+    );
+    expect('${browser.value.uri}', path);
+    expect(incidents.queries.last, choices(group: .team));
+
+    // A late answer after signing out shows nothing, also through history.
+    incidents.nextSnapshot = null;
+    final late = Completer<ConsoleIncidentSnapshot>();
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Group: ')));
+    incidents.nextSnapshot = () => late.future;
+    await tapOn(tester, find.byType(MenuItemButton).at(2));
+    reads = incidents.queries.length;
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    late.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect('${browser.value.uri}', '/incidents?group=rule');
+    await browseTo(tester, browser, path);
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect(headings, findsNothing);
+    expect(incidents.queries.length, reads);
+  });
+
   testWidgets('SG12 Draft, submit and clear', (tester) async {
     await useRealFont(tester);
     incidents.initial = window(

@@ -60,12 +60,13 @@ void main() {
     WidgetTester tester,
     ConsoleIncidentSnapshot snapshot, {
     double width = 1440,
+    double height = 900,
     double scale = 1,
     bool dark = false,
     bool shippedTheme = false,
   }) async {
     api.initial = snapshot;
-    await tester.binding.setSurfaceSize(Size(width, 900));
+    await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
@@ -5065,10 +5066,11 @@ void main() {
     expect(find.text('Show changes'), findsNothing);
     expect(tester.getTopLeft(row('1')), place);
 
-    // A frozen expansion and a row that waits to leave keep their reason.
+    // Only an open expansion keeps its reason. A row that waits to leave has
+    // none any more.
     await next(found(['4'], {'4': true}));
     expectReason('1', past);
-    expectReason('3', current);
+    expectReason('3', null);
     expect(row('4'), findsNothing);
     expect(says('1 new incident'), findsOneWidget);
 
@@ -5110,6 +5112,582 @@ void main() {
     );
     expect(find.textContaining("rule's threshold"), findsNothing);
     semantics.dispose();
+  });
+
+  /// An incident with all that a group can depend on.
+  ConsoleIncidentView placed(
+    String id,
+    String? severity, {
+    String? team,
+    String? name,
+    String? owner,
+    bool removed = false,
+    String rule = 'disk-pressure',
+    String status = 'open',
+  }) => incident(id, rule: rule, status: status).copyWith(
+    currentSeverity: severity,
+    teamKey: team,
+    teamName: name ?? {'storage': 'Storage', 'net': 'Network'}[team],
+    owner: owner,
+    ownerRemoved: removed,
+  );
+  const alex = 'alex@example.test';
+  final storage42 = placed('1042', 'critical', team: 'storage', owner: alex);
+  final network41 = placed('1041', 'error', team: 'net', rule: 'packet-loss');
+  final storage40 = placed('1040', 'warning', team: 'storage', owner: alex);
+  final nobody39 = placed('1039', 'info', rule: 'heartbeat');
+  final ended38 = placed(
+    '1038',
+    null,
+    team: 'storage',
+    owner: alex,
+    status: 'resolved',
+  );
+
+  /// The answer for [rows] in the order of the server. [sizes] has the groups
+  /// with more matches than rows.
+  ConsoleIncidentSnapshot grouped(
+    ConsoleIncidentGroup by,
+    List<ConsoleIncidentView> rows, {
+    Map<String?, int> sizes = const {},
+    int more = 0,
+    int moreEnded = 0,
+    Map<String, bool> reasons = const {},
+  }) {
+    String? key(ConsoleIncidentView row) => switch (by) {
+      .team => row.teamKey,
+      .rule => row.ruleId,
+      .owner => row.owner,
+    };
+    final open = rows.where((row) => row.status == 'open');
+    return window(
+      rows,
+      open: open.length + more,
+      ended: rows.length - open.length + moreEnded,
+      matchedOpen: open.length + more,
+      matchedEnded: rows.length - open.length + moreEnded,
+      reasons: reasons,
+      groupCounts: {
+        for (final row in open)
+          row.id:
+              sizes[key(row)] ??
+              open.where((other) => key(other) == key(row)).length,
+      },
+    );
+  }
+
+  /// What speech calls each heading, and the number of each row, from the top.
+  List<String> outline(WidgetTester tester) => [
+    for (final widget in tester.widgetList(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is IncidentRow ||
+            widget is Semantics &&
+                widget.properties.headingLevel == 3 &&
+                widget.properties.label != null,
+      ),
+    ))
+      widget is IncidentRow
+          ? widget.row.id
+          : (widget as Semantics).properties.label!,
+  ];
+
+  /// The words of the heading that speech calls [label].
+  String drawn(WidgetTester tester, String label) => tester
+      .widget<Text>(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget is Semantics && widget.properties.label == label,
+          ),
+          matching: find.byType(Text),
+        ),
+      )
+      .textSpan!
+      .toPlainText();
+  String rowSpeech(WidgetTester tester, String id) => tester
+      .widget<Semantics>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && widget.key == ValueKey('incident-$id'),
+        ),
+      )
+      .properties
+      .label!;
+  Finder says(String text) => find.descendant(
+    of: find.byType(ConsoleStatusLine),
+    matching: find.textContaining(text, findRichText: true),
+  );
+  Future<void> next(
+    WidgetTester tester,
+    ConsoleIncidentSnapshot snapshot, [
+    List<ConsoleIncidentView> updates = const [],
+  ]) async {
+    api.pages.add(() async => changes(snapshot, updates: updates));
+    await controller.pull();
+    await tester.pump();
+  }
+
+  Future<void> showChanges(WidgetTester tester) async {
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('SG5 One assignment per incident', (tester) async {
+    controller.show(choices(group: .team));
+    await show(
+      tester,
+      grouped(.team, [storage42, network41, storage40, nobody39, ended38]),
+    );
+    expect(outline(tester), [
+      'Team Storage, 2 open',
+      '1042',
+      '1040',
+      'Team Network, 1 open',
+      '1041',
+      'No team, 1 open',
+      '1039',
+      '1038',
+    ]);
+    expect(find.text('most severe first within each group'), findsOneWidget);
+    // Ended rows stay flat, whatever they share with an open group.
+    expect(rowSpeech(tester, '1038'), startsWith('Incident 1038, '));
+    expect(find.text('Show changes'), findsNothing);
+
+    // Rows of a removed rule and of a removed person are groups like others.
+    for (final (by, labels) in <(ConsoleIncidentGroup, List<String>)>[
+      (
+        .rule,
+        [
+          'Rule disk-pressure, 2 open',
+          '1042',
+          '1040',
+          'Rule packet-loss, 1 open',
+          '1041',
+          'Rule heartbeat, 1 open',
+          '1039',
+          '1038',
+        ],
+      ),
+      (
+        .owner,
+        [
+          'Owner $alex, Person removed, 2 open',
+          '1042',
+          '1040',
+          'Not acknowledged, 2 open',
+          '1041',
+          '1039',
+          '1038',
+        ],
+      ),
+    ]) {
+      api.initial = grouped(by, [
+        storage42.copyWith(ruleState: 'removed', ownerRemoved: true),
+        network41,
+        storage40.copyWith(ownerRemoved: true),
+        nobody39,
+        ended38.copyWith(ownerRemoved: true),
+      ]);
+      controller.show(choices(group: by));
+      await tester.pumpAndSettle();
+      expect(outline(tester), labels);
+    }
+    expect(
+      drawn(tester, 'Owner $alex, Person removed, 2 open'),
+      '$alex\u00a0\u00a0Person\u00a0removed\u00a0\u00a02',
+    );
+  });
+
+  testWidgets('SG16-G Names and counts', (tester) async {
+    controller.show(choices(sort: .changed, group: .team));
+    await show(
+      tester,
+      grouped(.team, [
+        storage42,
+        placed('1041', 'error', team: 'net', name: 'Storage'),
+        placed('1040', 'warning', team: 'real', name: 'No team'),
+        nobody39,
+      ]),
+      width: 390,
+      height: 2000,
+    );
+    const labels = [
+      'Team Storage, key storage, 1 open',
+      '1042',
+      'Team Storage, key net, 1 open',
+      '1041',
+      'Team No team, key real, 1 open',
+      '1040',
+      'No team, 1 open',
+      '1039',
+    ];
+    expect(outline(tester), labels);
+    expect(drawn(tester, labels[2]), 'Storage\u00a0\u00a0net\u00a0\u00a01');
+    expect(drawn(tester, labels[6]), 'No team\u00a0\u00a01');
+    expect(find.text('last change first within each group'), findsOneWidget);
+    for (final (id, start) in [
+      ('1042', 'Group team Storage, key storage. Incident 1042, Open.'),
+      ('1041', 'Group team Storage, key net. Incident 1041, Open.'),
+      ('1040', 'Group team No team, key real. Incident 1040, Open.'),
+      ('1039', 'Group team No team. Incident 1039, Open.'),
+    ]) {
+      expect(rowSpeech(tester, id), startsWith(start));
+    }
+
+    // The keys that move between rows skip the headings.
+    await tester.tap(row('1042'));
+    await tester.pumpAndSettle();
+    await tester.tap(row('1042'));
+    await tester.pumpAndSettle();
+    for (final (key, id) in [
+      (LogicalKeyboardKey.arrowDown, '1041'),
+      (LogicalKeyboardKey.end, '1039'),
+      (LogicalKeyboardKey.arrowUp, '1040'),
+      (LogicalKeyboardKey.home, '1042'),
+    ]) {
+      await press(tester, key);
+      expect(focusedIncident(), id);
+    }
+
+    // A new name shows at once and moves nothing. The key goes with the twin.
+    await next(
+      tester,
+      grouped(.team, [
+        storage42,
+        placed('1041', 'error', team: 'net', name: 'Operations ' * 11),
+        placed('1040', 'warning', team: 'real', name: 'No team'),
+        nobody39,
+      ]),
+    );
+    expect(find.text('Show changes'), findsNothing);
+    expect(outline(tester).first, 'Team Storage, 1 open');
+    final long = find.textContaining('Operations Operations');
+    expect(tester.getSize(long).height, greaterThan(60));
+    expect(
+      tester
+          .renderObject<RenderParagraph>(
+            find.descendant(of: long, matching: find.byType(RichText)),
+          )
+          .didExceedMaxLines,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+
+    // Without open rows there is no group.
+    api.initial = grouped(.team, [ended38]);
+    controller.show(choices(sort: .newest, group: .team));
+    await tester.pumpAndSettle();
+    expect(outline(tester), ['1038']);
+    expect(find.text('newest first within each group'), findsOneWidget);
+    // An answer that lacks a count shows none.
+    await next(
+      tester,
+      grouped(.team, [storage42, storage40]).copyWith(groupCounts: {}),
+    );
+    await tester.pumpAndSettle();
+    expect(outline(tester), ['Team Storage', '1042', '1040']);
+  });
+
+  testWidgets('SG16-L Partial and absent groups', (tester) async {
+    List<ConsoleIncidentView> many(int count, String team, {int from = 3000}) =>
+        [
+          for (var n = 0; n < count; n++)
+            placed('${from + n}', 'error', team: team),
+        ];
+    const lacking = ' At least one group is missing.';
+    final storage = many(498, 'storage');
+    final [n98, n99, n00] = many(3, 'net', from: 3498);
+    ConsoleIncidentSnapshot limited(
+      List<ConsoleIncidentView> last,
+      int network, {
+      int moreEnded = 12,
+    }) => grouped(
+      .team,
+      [...storage, ...last],
+      sizes: {'net': network},
+      more: 3,
+      moreEnded: moreEnded,
+    );
+    Iterable<String> headings() =>
+        outline(tester).where((line) => line.startsWith(RegExp('Team|No')));
+    Future<void> expectEnds(String above, String below) async {
+      expect(status(above), findsOneWidget);
+      expect(find.text(below), findsOneWidget);
+    }
+
+    const top =
+        '500 of 515 incidents shown. '
+        '3 open and 12 resolved and closed incidents are missing.';
+    const end = '3 open and 12 resolved and closed incidents are not shown.';
+    controller.show(choices(group: .team));
+    // Tall enough to build every row.
+    await show(tester, limited([n98, n99], 4), height: 60000);
+    expect(headings(), [
+      'Team Storage, 498 open',
+      'Team Network, 2 of 4 shown',
+    ]);
+    await expectEnds('$top$lacking', '$end$lacking');
+
+    // Another incident takes the last place while the reader reads.
+    await expand(tester, '3000');
+    await next(tester, limited([n98, n00], 4));
+    expect(says('1 new incident'), findsOneWidget);
+    expect(find.text('$end$lacking'), findsOneWidget);
+    expect(headings(), ['Team Storage, 498 open', 'Team Network']);
+    await showChanges(tester);
+    expect(headings(), [
+      'Team Storage, 498 open',
+      'Team Network, 2 of 4 shown',
+    ]);
+
+    // With all five in one group none is missing.
+    await next(tester, limited([n98, n00], 5));
+    expect(headings(), [
+      'Team Storage, 498 open',
+      'Team Network, 2 of 5 shown',
+    ]);
+    await expectEnds(top, end);
+
+    // One team can fill the window alone, and ended ones prove nothing.
+    api.initial = grouped(
+      .team,
+      many(500, 'storage'),
+      sizes: {'storage': 501},
+      more: 1,
+    );
+    controller.show(choices(status: .open, group: .team));
+    await tester.pumpAndSettle();
+    expect(headings(), ['Team Storage, 500 of 501 shown']);
+    expect(find.textContaining('group is missing'), findsNothing);
+    api.initial = grouped(.team, [storage42], moreEnded: 12);
+    controller.show(choices(group: .team));
+    await tester.pumpAndSettle();
+    expect(says('are missing.'), findsOneWidget);
+    expect(find.textContaining('group is missing'), findsNothing);
+    // Without every count the list does not guess.
+    final unknown = grouped(.team, [storage42, network41], more: 1);
+    api.initial = unknown.copyWith(groupCounts: {'1042': 1});
+    controller.show(choices(status: .open, group: .team));
+    await tester.pumpAndSettle();
+    expect(headings(), ['Team Storage, 1 open', 'Team Network']);
+    expect(find.textContaining('group is missing'), findsNothing);
+  });
+
+  testWidgets('SG17 Groups change while reading', (tester) async {
+    final semantics = tester.ensureSemantics();
+    const past = {'1042': false, '1041': true};
+    controller.show(choices(status: .open, group: .team));
+    await show(
+      tester,
+      grouped(.team, [storage42, network41, storage40], reasons: past),
+      height: 2000,
+    );
+    api.details.add(() async => members([member('10')]));
+    await expand(tester, '1042');
+    expect(rowSpeech(tester, '1042'), endsWith(' Found in a past alert.'));
+
+    // One leaves and one arrives. Both groups lose their count where the rows
+    // are not the current ones, and the leaving row loses its reason.
+    await next(tester, grouped(.team, [storage42, storage40, nobody39]));
+    expect(
+      says('1 new incident, highest info. 1 would leave the list.'),
+      findsOneWidget,
+    );
+    expect(outline(tester), [
+      'Team Storage, 2 open',
+      '1042',
+      '1040',
+      'Team Network',
+      '1041',
+    ]);
+    expect(find.textContaining('Found in'), findsNothing);
+    expect(rowSpeech(tester, '1041'), isNot(contains('Found in')));
+    await showChanges(tester);
+    const settled = [
+      'Team Storage, 2 open',
+      '1042',
+      '1040',
+      'No team, 1 open',
+      '1039',
+    ];
+    expect(outline(tester), settled);
+    // The first new row gets the focus.
+    expect(focusedIncident(), '1039');
+
+    // Whole groups swap their places. One row fewer moves than stays.
+    final risen = nobody39.copyWith(currentSeverity: 'critical');
+    Offset place() =>
+        tester.getTopLeft(row('1042')) -
+        tester.getTopLeft(find.byType(CustomScrollView));
+    final before = place();
+    await next(tester, grouped(.team, [risen, storage42, storage40]));
+    expect(says('1 incident would move.'), findsOneWidget);
+    expect(outline(tester), settled);
+    expect(place(), before);
+    // A swap back needs nothing any more.
+    await next(tester, grouped(.team, [storage42, storage40, nobody39]));
+    expect(find.text('Show changes'), findsNothing);
+    await next(tester, grouped(.team, [risen, storage42, storage40]));
+    await showChanges(tester);
+    expect(outline(tester), [
+      'No team, 1 open',
+      '1039',
+      'Team Storage, 2 open',
+      '1042',
+      '1040',
+    ]);
+    expect(focusedIncident(), '1039');
+    expect(find.text('Alert on node'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('SG17 a new owner at the same place is one move', (tester) async {
+    controller.show(choices(group: .owner));
+    await show(
+      tester,
+      grouped(.owner, [storage42, storage40, network41, nobody39]),
+    );
+    await expand(tester, '1042');
+    const marta = 'marta@example.test';
+    final taken = nobody39.copyWith(owner: marta, version: '2');
+    await next(
+      tester,
+      grouped(.owner, [storage42, storage40, network41, taken]),
+    );
+    expect(says('1 incident would move.'), findsOneWidget);
+    expect(outline(tester), [
+      'Owner $alex, 2 open',
+      '1042',
+      '1040',
+      'Not acknowledged',
+      '1041',
+      '1039',
+    ]);
+    // Speech has the old place first and then the facts of now.
+    expect(
+      rowSpeech(tester, '1039'),
+      allOf(
+        startsWith('Group owner Not acknowledged. Incident 1039, Open.'),
+        contains('Acknowledged by $marta.'),
+      ),
+    );
+    await showChanges(tester);
+    expect(outline(tester).skip(3), [
+      'Not acknowledged, 1 open',
+      '1041',
+      'Owner $marta, 1 open',
+      '1039',
+    ]);
+  });
+
+  testWidgets('SG17 a frozen incident keeps its group', (tester) async {
+    const reasons = {'1042': false, '1041': true, '1040': true};
+    controller.show(choices(group: .team));
+    await show(
+      tester,
+      grouped(.team, [
+        storage42,
+        network41,
+        storage40,
+        ended38,
+      ], reasons: reasons),
+      height: 2000,
+    );
+    api.details.add(() async => members([member('10')]));
+    await expand(tester, '1042');
+    await next(
+      tester,
+      grouped(
+        .team,
+        [network41, storage40, ended38],
+        reasons: {'1041': true, '1040': true},
+      ),
+    );
+    // The open incident is neither a move nor an exit.
+    expect(says('1 incident would move.'), findsOneWidget);
+    expect(find.text('Open 2'), findsOneWidget);
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
+    expect(rowSpeech(tester, '1042'), endsWith(' Found in a past alert.'));
+    expect(outline(tester), [
+      'Team Storage',
+      '1042',
+      '1040',
+      'Team Network, 1 open',
+      '1041',
+      '1038',
+    ]);
+    await showChanges(tester);
+    expect(outline(tester), [
+      'Team Network, 1 open',
+      '1041',
+      'Team Storage',
+      '1042',
+      '1040',
+      '1038',
+    ]);
+    expect(find.text('Alert on node'), findsOneWidget);
+    await tester.tap(row('1042'));
+    await tester.pumpAndSettle();
+    expect(outline(tester), [
+      'Team Network, 1 open',
+      '1041',
+      'Team Storage, 1 open',
+      '1040',
+      '1038',
+    ]);
+  });
+
+  testWidgets('SG17 a group of frozen incidents alone', (tester) async {
+    controller.show(choices(status: .open, group: .team));
+    final storage39 = placed('1039', 'info', team: 'storage');
+    await show(
+      tester,
+      grouped(.team, [network41, storage42, storage40, storage39]),
+      height: 2000,
+    );
+    await expand(tester, '1042');
+    await expand(tester, '1039');
+    await next(tester, grouped(.team, [network41]));
+    expect(says('1 incident would leave the list.'), findsOneWidget);
+    await showChanges(tester);
+    // Both keep their order, and no other group lies between them.
+    const alone = [
+      'Team Network, 1 open',
+      '1041',
+      'Team Storage',
+      '1042',
+      '1039',
+    ];
+    expect(outline(tester), alone);
+    await next(tester, grouped(.team, [nobody39.copyWith(id: '7'), network41]));
+    await showChanges(tester);
+    expect(outline(tester), [
+      'No team, 1 open',
+      '7',
+      'Team Storage',
+      '1042',
+      '1039',
+      'Team Network, 1 open',
+      '1041',
+    ]);
+
+    // It returns as the same row, and collapsing the last one ends its group.
+    await next(tester, grouped(.team, [network41, storage42]));
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
+    await showChanges(tester);
+    expect(outline(tester).where((line) => line == '1042'), hasLength(1));
+    await next(tester, grouped(.team, []));
+    await showChanges(tester);
+    expect(find.text('Open 0'), findsOneWidget);
+    expect(outline(tester), ['Team Storage', '1042', '1039']);
+    await tester.ensureVisible(row('1039'));
+    await tester.tap(row('1039'));
+    await tester.pumpAndSettle();
+    expect(outline(tester), ['Team Storage', '1042']);
+    await tester.tap(row('1042'));
+    await tester.pumpAndSettle();
+    expect(outline(tester), isEmpty);
+    expect(find.text('No incident matches the filters'), findsOneWidget);
   });
 
   testWidgets('SG16 text and times restrict every total', (tester) async {

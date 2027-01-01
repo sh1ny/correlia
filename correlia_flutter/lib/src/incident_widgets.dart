@@ -136,6 +136,130 @@ final class IncidentLine extends StatelessWidget {
   }
 }
 
+/// What is known of one group of open incidents on screen.
+final class IncidentGroup {
+  const IncidentGroup({
+    required this.by,
+    required this.name,
+    required this.key,
+    required this.removed,
+    required this.shown,
+    required this.total,
+  });
+
+  /// The name of the group without a team. A real team may have it too.
+  static const noTeam = 'No team';
+  final ConsoleIncidentGroup by;
+
+  /// The team, rule or owner, or null for incidents without one.
+  final String? name;
+
+  /// The key of a team whose name alone does not tell it apart.
+  final String? key;
+
+  /// Whether the owner no longer has access.
+  final bool removed;
+
+  /// How many rows stand below the heading, and how many incidents match in
+  /// all. The total is null while the rows are not the current ones.
+  final int shown;
+  final int? total;
+
+  String get label => name ?? (by == .team ? noTeam : 'Not acknowledged');
+  String? get spokenKey => key == null ? null : 'key $key';
+
+  /// What speech says before a row of the group.
+  String get prefix => 'Group ${by.name} ${[label, ?spokenKey].join(', ')}. ';
+}
+
+/// The static heading of a group. It takes no focus and is not a link target.
+final class IncidentGroupHeading extends StatelessWidget {
+  const IncidentGroupHeading({
+    super.key,
+    required this.width,
+    required this.group,
+  });
+  final double width;
+  final IncidentGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final IncidentGroup(:by, :name, :label, :shown, :total) = group;
+    final part = total == null || total <= shown
+        ? null
+        : '${consoleCount(shown)} of ${consoleCount(total)} shown';
+    final kind = switch (by) {
+      .team => 'Team ',
+      .rule => 'Rule ',
+      .owner => 'Owner ',
+    };
+    final removed = group.removed ? personRemoved : null;
+    final extras = [
+      ?group.key,
+      ?removed,
+      ?part ?? (total == null ? null : consoleCount(total)),
+    ];
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        consoleMargin(width),
+        8,
+        consoleMargin(width),
+        7,
+      ),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        border: Border(bottom: BorderSide(color: colors.line)),
+      ),
+      child: Semantics(
+        headingLevel: 3,
+        container: true,
+        label: [
+          '${name == null ? '' : kind}$label',
+          ?group.spokenKey,
+          ?removed,
+          ?part ?? (total == null ? null : '${consoleCount(total)} open'),
+        ].join(', '),
+        excludeSemantics: true,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (by == .owner && name != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: ConsoleGlyph(ConsoleSymbol.person, color: colors.ink),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  text: label,
+                  children: [
+                    for (final extra in extras)
+                      TextSpan(
+                        text: '\u00a0\u00a0${extra.replaceAll(' ', '\u00a0')}',
+                        style: TextStyle(
+                          color: colors.muted,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                  ],
+                ),
+                style: TextStyle(
+                  color: colors.ink,
+                  fontWeight: name == null ? null : FontWeight.w600,
+                  height: 20 / 15,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A loading incident using the same layout as the populated list.
 final class IncidentSkeleton extends StatelessWidget {
   const IncidentSkeleton({super.key, required this.width, required this.index});
@@ -544,9 +668,13 @@ final class IncidentRow extends StatelessWidget {
     this.fresh = false,
     this.keyboardFocus = false,
     this.inCurrentAlert,
+    this.group,
   });
   final double width;
   final ConsoleIncidentView row;
+
+  /// The group whose heading stands above the row.
+  final IncidentGroup? group;
   final String values;
 
   /// Which kind of alert the search found, if nothing in the row matched it.
@@ -602,7 +730,7 @@ final class IncidentRow extends StatelessWidget {
       null => null,
     };
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.${reason == null ? '' : ' $reason.'}';
+        '${group?.prefix ?? ''}Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.${reason == null ? '' : ' $reason.'}';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
