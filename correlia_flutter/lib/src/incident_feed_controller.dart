@@ -95,6 +95,23 @@ final class _Cohort {
   final tail = Queue<ConsoleIncidentMember>();
 }
 
+/// How a change of the saved views ended.
+enum ViewAnswer {
+  done,
+
+  /// Another view has the name.
+  duplicate,
+
+  /// The person already has as many views as the server keeps.
+  full,
+
+  /// The server refused the name or the address.
+  invalid,
+
+  /// Nobody knows. The change may still happen.
+  unknown,
+}
+
 enum _Page { first, more, accept, refresh }
 
 final class _DetailJob {
@@ -178,6 +195,9 @@ final class IncidentFeedController extends ChangeNotifier {
   int _edit = 0;
   ConsoleIncidentQuery? _query = defaultIncidentQuery;
   int? _openTotal;
+  bool _viewsKnown = false;
+  List<ConsoleSavedView>? _savedViews;
+  bool _changingViews = false;
   int _streamEpoch = 0;
   int _failures = 0;
   ConsolePhase _phase = ConsolePhase.loading;
@@ -197,6 +217,21 @@ final class IncidentFeedController extends ChangeNotifier {
   ///
   /// It stays from the last accepted answer while a new choice loads.
   int? get openTotal => _openTotal;
+
+  /// Whether a server has said which views the person saved.
+  bool get viewsKnown => _viewsKnown;
+
+  /// The person's saved views, or null if the server keeps none or has not
+  /// answered yet.
+  ///
+  /// Like [openTotal] they stay while a new choice loads or fails.
+  List<ConsoleSavedView>? get savedViews => _savedViews;
+
+  /// Whether a change of the saved views still waits for its answer.
+  bool get changingViews => _changingViews;
+
+  /// Whether the saved views can be changed over the present connection.
+  bool get canChangeViews => _savedViews != null && _online;
 
   /// The current connection state.
   ConsolePhase get phase => _phase;
@@ -225,12 +260,51 @@ final class IncidentFeedController extends ChangeNotifier {
     ask: (prefix) => _api.choices(kind, prefix),
     timer: _timer,
     list: this,
-    offline: () => _offline || _phase == ConsolePhase.reconnecting,
+    offline: () => !_online,
     read: () => _read,
     answers: _answers,
     accepts: _accepted,
     stops: _stopFor,
   );
+
+  /// Saves what the list shows as [name].
+  ///
+  /// The answer is null if nothing was sent or the person is no longer the
+  /// same. A change is never sent twice.
+  Future<ViewAnswer?> saveView(String name) => _changeViews(
+    () => _api.saveView(name, incidentAddress(_query!).toString()),
+  );
+
+  /// Removes the saved view [id]. It answers like [saveView].
+  Future<ViewAnswer?> removeView(String id) =>
+      _changeViews(() => _api.removeView(id));
+
+  Future<ViewAnswer?> _changeViews(Future<void> Function() send) async {
+    if (!_enabled || !canChangeViews || _changingViews) return null;
+    _changingViews = true;
+    notifyListeners();
+    ViewAnswer answer;
+    try {
+      await send();
+      answer = .done;
+    } catch (error) {
+      if (!_enabled || _stopFor(error)) return null;
+      answer = switch (error) {
+        IncidentConsoleException(code: 'duplicate_view_name') => .duplicate,
+        IncidentConsoleException(code: 'view_limit') => .full,
+        IncidentConsoleException(
+          code: 'invalid_view_name' || 'invalid_view_description',
+        ) =>
+          .invalid,
+        _ => .unknown,
+      };
+    }
+    if (!_enabled) return null;
+    _changingViews = false;
+    if (answer != .duplicate && answer != .invalid) unawaited(pull());
+    notifyListeners();
+    return answer;
+  }
 
   /// The current canonical window row for [id].
   ConsoleIncidentView? currentRow(String id) => _current[id];
@@ -294,6 +368,7 @@ final class IncidentFeedController extends ChangeNotifier {
 
   bool get _enabled => !_disposed && _access.value == null;
   bool get _offline => _phase == ConsolePhase.offline || _checking;
+  bool get _online => !_offline && _phase != ConsolePhase.reconnecting;
 
   /// Coalesces a requested list read into the one incident request queue.
   Future<void> pull() {
@@ -597,6 +672,8 @@ final class IncidentFeedController extends ChangeNotifier {
     ConsoleIncidentSnapshot result,
   ) {
     if (!_answers(read) || !_accepted(result.accessStamp)) return false;
+    _viewsKnown = true;
+    _savedViews = result.savedViews;
     final counted = result.matchedOpen != null && result.matchedEnded != null;
     final searched =
         query.q != null || query.from != null || query.until != null;
@@ -951,6 +1028,8 @@ final class IncidentFeedController extends ChangeNotifier {
     _failures = 0;
     _forget();
     _openTotal = null;
+    _viewsKnown = _changingViews = false;
+    _savedViews = null;
     sourceIds.clearSeen();
     _retryDelay = null;
     _phase = ConsolePhase.denied;

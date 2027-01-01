@@ -19,22 +19,22 @@
 | incident-views → Keep views private to one person | PV2 Names and limits | `correlia_server/test/db/incident_views_test.dart` | `PV2 Names and limits` | green |
 | incident-views → Keep views private to one person | PV3 Competing devices | `correlia_server/test/db/incident_views_test.dart` | `PV3 Competing devices` | green |
 | incident-views → Keep views private to one person | PV4 Bounded private data | `correlia_server/test/db/incident_views_test.dart` | `PV4 Bounded private data` | green |
-| incident-views → Open only a complete supported description | PV5 All applied choices | `correlia_flutter/test/incident_query_test.dart` | `PV5 All applied choices` | red |
-| incident-views → Open only a complete supported description | PV6 No partial opening | `correlia_flutter/test/incident_query_test.dart` | `PV6 No partial opening` | red |
-| incident-views → Open only a complete supported description | PV7 Lost choice | `correlia_flutter/test/console_shell_test.dart` | `PV7 Lost choice` | red |
+| incident-views → Open only a complete supported description | PV5 All applied choices | `correlia_flutter/test/incident_query_test.dart` | `PV5 All applied choices` | green |
+| incident-views → Open only a complete supported description | PV6 No partial opening | `correlia_flutter/test/incident_query_test.dart` | `PV6 No partial opening` | green |
+| incident-views → Open only a complete supported description | PV7 Lost choice | `correlia_flutter/test/console_shell_test.dart` | `PV7 Lost choice` | green |
 | incident-views → Install private storage without rewriting incidents | PV8 Fresh and restored databases | `correlia_server/test/db/incident_views_test.dart` | `PV8 Fresh and restored databases` | green |
 | people → Remove personal incident views with the account | PV9 Removal and return | `correlia_server/test/db/people_test.dart` | `PV9 Removal and return` | green |
 | people → Remove personal incident views with the account | PV10 Removal during a save | `correlia_server/test/db/incident_views_test.dart` | `PV10 Removal during a save` | green |
 | change-feed → Return private choices with incident windows | PV11 Private projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV11 Private projection` | green |
 | change-feed → Return private choices with incident windows | PV12 Bounded projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV12 Bounded projection` | green |
-| operator-console → Apply personal views as complete incident choices | PV13 Built-in queries | `correlia_flutter/test/console_shell_test.dart` | `PV13 Built-in queries` | red |
+| operator-console → Apply personal views as complete incident choices | PV13 Built-in queries | `correlia_flutter/test/console_shell_test.dart` | `PV13 Built-in queries` | green |
 | operator-console → Apply personal views as complete incident choices | PV14 History and edits | `correlia_flutter/test/console_shell_test.dart` | `PV14 History and edits` | red |
 | operator-console → Apply personal views as complete incident choices | PV15 Same criteria twice | `correlia_flutter/test/incident_console_test.dart` | `PV15 Same criteria twice` | red |
 | operator-console → Apply personal views as complete incident choices | PV16 Reach every action | `correlia_flutter/test/incident_console_test.dart` | `PV16 Reach every action` | red |
 | operator-console → Manage saved choices without losing the list | PV17 Save applied choices | `correlia_flutter/test/incident_console_test.dart` | `PV17 Save applied choices` | red |
 | operator-console → Manage saved choices without losing the list | PV18 Remove or cancel | `correlia_flutter/test/incident_console_test.dart` | `PV18 Remove or cancel` | red |
-| operator-console → Manage saved choices without losing the list | PV19 One outstanding write | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV19 One outstanding write` | red |
-| operator-console → Manage saved choices without losing the list | PV20 Session and version | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV20 Session and version` | red |
+| operator-console → Manage saved choices without losing the list | PV19 One outstanding write | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV19 One outstanding write` | green |
+| operator-console → Manage saved choices without losing the list | PV20 Session and version | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV20 Session and version` | green |
 | operator-console → Manage saved choices without losing the list | PV21 Offline and return | `correlia_flutter/test/console_shell_test.dart` | `PV21 Offline and return` | red |
 
 ## Working rules
@@ -57,9 +57,9 @@ For red rows demonstrate the intended failure first, then turn the row green wit
 
 ## 3. Use current choices and the existing queue
 
-- [ ] 3.1 Start PV5/6 in incident_query_test.dart and PV19/20 in incident_feed_controller_test.dart. Cover all eleven choices, equivalent spellings, unknown terms, one pending submission, named refusals, lost reply, no replay, access replacement and late responses. Reuse IQ8 defaults and existing D1, D2 and E error tests. Only fixtures exercising private views need explicit collections.
-- [ ] 3.2 Implement C2 with Uri.tryParse, readIncidentLink and incidentAddress. Build the three queries. Add the console adapter and one pending submission. Keep accepted choices beside `_openTotal`, not in the window cleared on a new choice. Use pull per PV19. Pass 3.1 without a new timer or separate checking state.
-- [ ] 3.3 Start PV7 and PV13 red at the shell's query callback and address boundary with existing fixtures, not through unfinished controls. Pass with the current router, access checks and exact identities. Check built-in membership, renamed and unavailable labels and history without private IDs. Report the projected hand total if above 3,400.
+- [x] 3.1 Start PV5/6 in incident_query_test.dart and PV19/20 in incident_feed_controller_test.dart. Cover all eleven choices, equivalent spellings, unknown terms, one pending submission, named refusals, lost reply, no replay, access replacement and late responses. Reuse IQ8 defaults and existing D1, D2 and E error tests. Only fixtures exercising private views need explicit collections.
+- [x] 3.2 Implement C2 with Uri.tryParse, readIncidentLink and incidentAddress. Build the three queries. Add the console adapter and one pending submission. Keep accepted choices beside `_openTotal`, not in the window cleared on a new choice. Use pull per PV19. Pass 3.1 without a new timer or separate checking state.
+- [x] 3.3 Start PV7 and PV13 red at the shell's query callback and address boundary with existing fixtures, not through unfinished controls. Pass with the current router, access checks and exact identities. Check built-in membership, renamed and unavailable labels and history without private IDs. Report the projected hand total if above 3,400.
 
 ## 4. Operate views at every width
 

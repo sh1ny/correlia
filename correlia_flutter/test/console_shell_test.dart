@@ -10,6 +10,7 @@ import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
 import 'package:correlia_flutter/src/console_source_ids.dart';
+import 'package:correlia_flutter/src/incident_controls.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_query.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
@@ -4224,6 +4225,112 @@ void main() {
     await tester.pumpAndSettle();
     expect(browser.value.uri, Uri.parse(later));
     expect(incidents.queries.last, choices(status: .ended));
+  });
+
+  /// Asks for [query] as a control on the page does.
+  Future<void> choose(WidgetTester tester, ConsoleIncidentQuery query) async {
+    tester
+        .widget<IncidentControls>(find.byType(IncidentControls))
+        .onChoose(query);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('PV7 Lost choice', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    const id = '0190a6f0-1111-7000-8000-00000000000a';
+    const kinds = [
+      (ConsoleChoiceKind.team, 'key:storage', 'storage', 'Team', 'Team'),
+      (ConsoleChoiceKind.owner, id, id, 'Owner', 'Person'),
+      (
+        ConsoleChoiceKind.rule,
+        'disk-pressure',
+        'disk-pressure',
+        'Rule',
+        'Rule',
+      ),
+      (ConsoleChoiceKind.source, id, id, 'Source', 'Source'),
+    ];
+    for (final (kind, value, known, button, gone) in kinds) {
+      final query = withName(defaultIncidentQuery, kind, value);
+      final saved = view('My $button', '${incidentAddress(query)}');
+      for (final (names, label) in [
+        // Hidden and missing read alike. A new name takes the old one's place.
+        (const <ConsoleNameChoice>[], '$gone not available'),
+        (
+          [ConsoleNameChoice(kind: kind, id: known, label: 'renamed')],
+          'renamed',
+        ),
+      ]) {
+        // The list obeys the choice, and history may still match it.
+        incidents
+          ..initial = window(
+            [incident('1')],
+            matchedOpen: 1,
+            matchedEnded: 0,
+            names: names,
+            views: [saved],
+          )
+          ..queries.clear();
+        final reports = recordHistory(tester, '/incidents');
+        final browser = await start(tester, path: '/incidents');
+        reports.clear();
+        await choose(tester, readSavedView(saved.description)!);
+        expect(incidents.queries.last, query, reason: '$kind $label');
+        expect(reports, [(saved.description, false)]);
+        expect(
+          find.bySemanticsLabel(RegExp('^$button: $label')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+        // The link does the same, and says the same.
+        await browseTo(tester, browser!, '/incidents');
+        await browseTo(tester, browser, saved.description);
+        expect(incidents.queries.last, query);
+        expect(
+          find.bySemanticsLabel(RegExp('^$button: $label')),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('PV13 Built-in queries', (tester) async {
+    await useRealFont(tester);
+    session.who = person('ada@example.org', role: .admin);
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      views: [view('Private words', '/incidents?q=secret')],
+    );
+    const full =
+        '/incidents?st=ended&severity=error&sort=new&q=full&group=team'
+        '&from=2026-12-30T13%3A05%3A00Z&team=none&rule=disk-pressure';
+    final all = choices();
+    final waiting = choices(status: .open, team: 'mine', owner: 'free');
+    final mine = choices(status: .open, owner: 'me');
+    final reports = recordHistory(tester, full);
+    final browser = await start(tester, path: full);
+    reports.clear();
+    final wanted = [
+      (all, '/incidents'),
+      (waiting, '/incidents?st=open&team=mine&owner=free'),
+      (mine, '/incidents?st=open&owner=me'),
+    ];
+    expect(builtInQueries, [for (final (query, _) in wanted) query]);
+    for (final (query, address) in wanted) {
+      // Nothing of the earlier choices stays, whatever they were.
+      await browseTo(tester, browser!, full);
+      reports.clear();
+      final reads = incidents.queries.length;
+      await choose(tester, query);
+      expect(incidents.queries.skip(reads), [query]);
+      expect(reports, [(address, false)]);
+      expect('${browser.value.uri}', address);
+    }
   });
 
   testWidgets('IQ15 Late answer and loss of access', (tester) async {

@@ -63,6 +63,7 @@ ConsoleIncidentSnapshot window(
   Map<String, bool>? reasons,
   Map<String, int>? groupCounts,
   List<ConsoleNameChoice>? names,
+  List<ConsoleSavedView>? views,
   int hiddenOpen = 0,
   int hiddenResolved = 0,
   bool hasRules = true,
@@ -78,6 +79,7 @@ ConsoleIncidentSnapshot window(
   summaryMatches: reasons,
   groupCounts: groupCounts,
   selectedNames: names,
+  savedViews: views,
   hiddenOpen: hiddenOpen,
   hiddenResolved: hiddenResolved,
   hasRules: hasRules,
@@ -153,6 +155,10 @@ ConsoleNameResult nameResult(
   accessStamp: stamp,
 );
 
+/// The saved view [name] of the list at [address].
+ConsoleSavedView view(String name, String address) =>
+    ConsoleSavedView(id: 'id-$name', name: name, description: address);
+
 final class FakeIncidentApi implements IncidentConsoleApi {
   ConsoleIncidentSnapshot initial = window([]);
   final feeds = <String>[];
@@ -167,6 +173,12 @@ final class FakeIncidentApi implements IncidentConsoleApi {
   /// Answers a menu request. Without it every menu is empty.
   Future<ConsoleNameResult> Function(ConsoleChoiceKind kind, String prefix)?
   names;
+
+  /// The arguments of every change of the saved views, in order.
+  final viewChanges = <List<String>>[];
+
+  /// Answers a change of the saved views. Without it each one succeeds.
+  Future<void> Function()? onViewChange;
   final requests =
       <
         ({
@@ -214,6 +226,18 @@ final class FakeIncidentApi implements IncidentConsoleApi {
     return names?.call(kind, prefix) ??
         ConsoleNameResult(items: [], more: false, accessStamp: 'a');
   }
+
+  Future<void> _change(List<String> arguments) async {
+    viewChanges.add(arguments);
+    await onViewChange?.call();
+  }
+
+  @override
+  Future<void> saveView(String name, String description) =>
+      _change([name, description]);
+
+  @override
+  Future<void> removeView(String id) => _change([id]);
 
   @override
   Future<ConsoleIncidentMembers> members(

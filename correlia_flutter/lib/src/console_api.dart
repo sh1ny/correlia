@@ -30,6 +30,8 @@ abstract interface class IncidentConsoleApi {
     ConsoleIncidentQuery query,
   );
   Future<ConsoleNameResult> choices(ConsoleChoiceKind kind, String prefix);
+  Future<void> saveView(String name, String description);
+  Future<void> removeView(String id);
   Future<ConsoleIncidentMembers> members(
     String id, {
     String? cursor,
@@ -65,6 +67,13 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
   @override
   Future<ConsoleNameResult> choices(ConsoleChoiceKind kind, String prefix) =>
       client.incidentConsole.choices(kind, prefix);
+
+  @override
+  Future<void> saveView(String name, String description) =>
+      client.incidentConsole.saveView(name, description);
+
+  @override
+  Future<void> removeView(String id) => client.incidentConsole.removeView(id);
 
   @override
   Future<ConsoleIncidentMembers> members(

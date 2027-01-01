@@ -1148,6 +1148,209 @@ void main() {
     }
   });
 
+  group('PV19 One outstanding write', () {
+    final night = view('Night', '/incidents?q=night');
+
+    test('PV19 One outstanding write', () async {
+      api.initial = window([incident('1')], views: [night]);
+      await controller.start();
+      final list = controller.window;
+      final gates = <Completer<void>>[];
+      api.onViewChange = () => (gates..add(Completer())).last.future;
+      IncidentConsoleException refusal(String code) =>
+          IncidentConsoleException(code: code);
+      for (final (error, answer, reads) in [
+        (null, ViewAnswer.done, 1),
+        (refusal('view_limit'), ViewAnswer.full, 1),
+        (refusal('duplicate_view_name'), ViewAnswer.duplicate, 0),
+        (refusal('invalid_view_name'), ViewAnswer.invalid, 0),
+        (refusal('invalid_view_description'), ViewAnswer.invalid, 0),
+        (refusal('console_read_failed'), ViewAnswer.unknown, 1),
+        (const ServerpodClientNetworkException('x'), ViewAnswer.unknown, 1),
+        (StateError('no answer'), ViewAnswer.unknown, 1),
+      ]) {
+        for (final change in [
+          () => controller.saveView('Disks'),
+          () => controller.removeView('id-Night'),
+        ]) {
+          final (sent, read) = (api.viewChanges.length, api.queries.length);
+          final pending = change();
+          expect(controller.changingViews, isTrue);
+          expect(await controller.saveView('Second'), isNull);
+          expect(await controller.removeView('second'), isNull);
+          expect(
+            (api.viewChanges.length, api.queries.length),
+            (
+              sent + 1,
+              read,
+            ),
+          );
+          error == null
+              ? gates.last.complete()
+              : gates.last.completeError(error);
+          expect(await pending, answer, reason: '$error');
+          await flush();
+          expect(controller.changingViews, isFalse);
+          expect(
+            (api.viewChanges.length, api.queries.length),
+            (
+              sent + 1,
+              read + reads,
+            ),
+          );
+          expect(controller.phase, ConsolePhase.live);
+        }
+      }
+      expect(api.viewChanges.take(2), [
+        ['Disks', '/incidents'],
+        ['id-Night'],
+      ]);
+      expect(controller.window?.rows, list?.rows);
+
+      // A list that was asked for before the change cannot show it.
+      final early = Completer<ConsoleIncidentFeed>();
+      api.pages.add(() => early.future);
+      unawaited(controller.pull());
+      await flush();
+      final saving = controller.saveView('Disks');
+      gates.last.complete();
+      expect(await saving, ViewAnswer.done);
+      final both = [view('Disks', '/incidents'), night];
+      api.initial = window([incident('1')], views: both);
+      early.complete(changes(window([incident('1')], views: [night])));
+      await flush();
+      expect(controller.savedViews, both);
+    });
+
+    test('PV19 another choice while it waits', () async {
+      api.initial = window([], matchedOpen: 0, matchedEnded: 0, views: []);
+      await controller.start();
+      controller.show(defaultIncidentQuery.copyWith(status: .open));
+      await flush();
+      final gate = Completer<void>();
+      api.onViewChange = () => gate.future;
+      final saving = controller.saveView('Open');
+      controller.show(defaultIncidentQuery.copyWith(severity: .error));
+      await flush();
+      final reads = api.queries.length;
+      gate.complete();
+      expect(await saving, ViewAnswer.done);
+      await flush();
+      expect(api.viewChanges.single, ['Open', '/incidents?st=open']);
+      expect(api.queries.skip(reads), [
+        defaultIncidentQuery.copyWith(severity: .error),
+      ]);
+    });
+  });
+
+  test('PV20 Session and version', () async {
+    final night = view('Night', '/incidents?q=night');
+    var accept = true;
+    controller.dispose();
+    IncidentFeedController start() => controller = IncidentFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+      nextInt: draw,
+      accepts: (_) => accept,
+    );
+    (bool, List<String>?, bool) views() => (
+      controller.viewsKnown,
+      controller.savedViews?.map((view) => view.name).toList(),
+      controller.canChangeViews,
+    );
+    const nothing = (false, null, false);
+    start();
+    expect(views(), nothing);
+    expect(await controller.saveView('Early'), isNull);
+
+    // Other rights count before anything else in the answer.
+    accept = false;
+    api.initial = window([incident('1')], views: [night]);
+    await controller.start();
+    expect(views(), nothing);
+    accept = true;
+    await controller.pull();
+    expect(
+      (views().$1, views().$2?.join(), views().$3),
+      (true, 'Night', true),
+    );
+
+    // They stay while another choice loads and when it fails.
+    final next = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => next.future;
+    controller.show(defaultIncidentQuery.copyWith(status: .ended));
+    await flush();
+    expect((controller.window, views().$2?.join()), (null, 'Night'));
+    next.completeError(StateError('failed'));
+    await flush();
+    expect(controller.phase, ConsolePhase.error);
+    expect((views().$2?.join(), views().$3), ('Night', true));
+
+    // A server without them says so, whether or not its list can be used.
+    for (final query in [
+      defaultIncidentQuery,
+      defaultIncidentQuery.copyWith(status: .open),
+    ]) {
+      api.nextSnapshot = () async => window([incident('1')], views: [night]);
+      controller.show(defaultIncidentQuery.copyWith(severity: .error));
+      await flush();
+      expect(views().$2?.join(), 'Night');
+      api.nextSnapshot = () async => window([incident('1')]);
+      controller.show(query);
+      await flush();
+      expect(views(), (true, null, false), reason: '$query');
+      expect(
+        controller.window?.rows.length,
+        query == defaultIncidentQuery ? 1 : null,
+      );
+      expect(await controller.saveView('Old'), isNull);
+    }
+    expect(api.viewChanges, isEmpty);
+
+    // Only a live connection can change them.
+    api.nextSnapshot = null;
+    controller.show(defaultIncidentQuery.copyWith(group: .team));
+    controller.show(defaultIncidentQuery);
+    await flush();
+    await api.streams.last.close();
+    expect((views().$2?.join(), views().$3), ('Night', false));
+    expect(await controller.removeView(night.id), isNull);
+    fire(const Duration(seconds: 1));
+    expect((controller.phase, views().$3), (ConsolePhase.reconnecting, false));
+    await flush();
+    expect(views().$3, isTrue);
+
+    // A refusal and a late answer after it leave nothing behind.
+    for (final refused in [true, false]) {
+      if (!refused) {
+        controller.dispose();
+        start();
+        await controller.start();
+      }
+      final gate = Completer<void>();
+      api.onViewChange = () => gate.future;
+      final late = controller.saveView('Late');
+      if (refused) {
+        gate.completeError(ServerpodClientUnauthorized());
+      } else {
+        api.pages.add(
+          () async => throw ServerpodClientUnauthorized(),
+        );
+        await controller.pull();
+      }
+      await flush();
+      expect(controller.phase, ConsolePhase.denied);
+      expect((views(), controller.changingViews), (nothing, false));
+      final reads = api.queries.length;
+      if (!refused) gate.complete();
+      expect(await late, isNull);
+      await flush();
+      expect((views(), api.queries.length), (nothing, reads));
+    }
+    expect(api.viewChanges, hasLength(2));
+  });
+
   group('NF19 Ignore obsolete lookups', () {
     /// The menu requests that are not answered yet, oldest first.
     final asked = <Completer<ConsoleNameResult>>[];
