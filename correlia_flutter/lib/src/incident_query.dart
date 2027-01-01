@@ -11,15 +11,16 @@ final defaultIncidentQuery = ConsoleIncidentQuery(
 
 /// Why a text cannot be searched.
 enum SearchFault {
-  /// It has more than 128 characters.
+  /// It has more characters than the server takes.
   long,
 
   /// It has a character that nobody can see.
   control,
 }
 
-/// What is wrong with the trimmed [text], or null if the server takes it.
-SearchFault? searchFault(String text) =>
+/// What is wrong with [text] of up to [max] characters, or null if the server
+/// takes it.
+SearchFault? searchFault(String text, {int max = 128}) =>
     text.runes.any(
       (rune) =>
           rune < 0x20 ||
@@ -27,9 +28,52 @@ SearchFault? searchFault(String text) =>
           rune >= 0xd800 && rune < 0xe000,
     )
     ? .control
-    : text.runes.length > 128
+    : text.runes.length > max
     ? .long
     : null;
+
+const _keyed = 'key:';
+final _uuid = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+final _ruleId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$');
+
+/// What [query] asks for by name: a shortcut such as `mine`, a team as `key:`
+/// and its key, or an ID. Null if it asks for no name of [kind].
+String? chosenName(ConsoleIncidentQuery query, ConsoleChoiceKind kind) =>
+    switch (kind) {
+      .team => query.team,
+      .owner => query.owner,
+      .rule => query.rule,
+      .source => query.source,
+    };
+
+/// The value in a query that stands for the one name [id] of [kind].
+String nameValue(ConsoleChoiceKind kind, String id) =>
+    kind == .team ? '$_keyed$id' : id;
+
+/// [query] with [value] for [kind], or without any when null.
+ConsoleIncidentQuery withName(
+  ConsoleIncidentQuery query,
+  ConsoleChoiceKind kind,
+  String? value,
+) => switch (kind) {
+  .team => query.copyWith(team: value),
+  .owner => query.copyWith(owner: value),
+  .rule => query.copyWith(rule: value),
+  .source => query.copyWith(source: value),
+};
+
+/// Whether the server takes [value] for [kind].
+bool _isName(ConsoleChoiceKind kind, String value) => switch (kind) {
+  .team =>
+    value == 'mine' ||
+        value == 'none' ||
+        value.startsWith(_keyed) &&
+            value.substring(_keyed.length).trim().isNotEmpty &&
+            searchFault(value.substring(_keyed.length)) == null,
+  .owner => value == 'free' || value == 'me' || _uuid.hasMatch(value),
+  .rule => _ruleId.hasMatch(value),
+  .source => _uuid.hasMatch(value),
+};
 
 /// The choices in an address. A wrong opening time keeps its spelling and
 /// makes them not [valid], so that the reader can correct it.
@@ -49,6 +93,7 @@ IncidentLink? readIncidentLink(Uri address) {
   var ConsoleIncidentQuery(:status, :severity, :sort) = defaultIncidentQuery;
   ConsoleIncidentGroup? group;
   String? text, from, until;
+  final names = <String, String>{};
   for (final MapEntry(:key, :value) in terms.entries) {
     switch ((key, value)) {
       case ('st', ['all']):
@@ -84,6 +129,9 @@ IncidentLink? readIncidentLink(Uri address) {
         from = value;
       case ('until', [final value]):
         until = value;
+      case ('team' || 'owner' || 'rule' || 'source', [final value])
+          when _isName(.values.byName(key), value):
+        names[key] = value;
       case _:
         return null;
     }
@@ -99,6 +147,10 @@ IncidentLink? readIncidentLink(Uri address) {
       from: start?.utc ?? from,
       until: end?.utc ?? until,
       group: group,
+      team: names['team'],
+      owner: names['owner'],
+      rule: names['rule'],
+      source: names['source'],
     ),
     valid:
         (start == null) == (from == null) &&
@@ -130,6 +182,10 @@ Uri incidentAddress(ConsoleIncidentQuery query) {
     'from': ?query.from,
     'until': ?query.until,
     'group': ?query.group?.name,
+    'team': ?query.team,
+    'owner': ?query.owner,
+    'rule': ?query.rule,
+    'source': ?query.source,
   };
   return Uri(path: '/incidents', queryParameters: terms.isEmpty ? null : terms);
 }

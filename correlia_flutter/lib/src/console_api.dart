@@ -29,6 +29,7 @@ abstract interface class IncidentConsoleApi {
     int limit,
     ConsoleIncidentQuery query,
   );
+  Future<ConsoleNameResult> choices(ConsoleChoiceKind kind, String prefix);
   Future<ConsoleIncidentMembers> members(
     String id, {
     String? cursor,
@@ -60,6 +61,10 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
     int limit,
     ConsoleIncidentQuery query,
   ) => client.incidentConsole.feed(cursor, limit, query: query);
+
+  @override
+  Future<ConsoleNameResult> choices(ConsoleChoiceKind kind, String prefix) =>
+      client.incidentConsole.choices(kind, prefix);
 
   @override
   Future<ConsoleIncidentMembers> members(

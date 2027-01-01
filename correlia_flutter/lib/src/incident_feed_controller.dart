@@ -9,6 +9,7 @@ import 'alert_feed_controller.dart' show TimerFactory;
 import 'console_api.dart';
 import 'console_connection.dart';
 import 'console_source_ids.dart';
+import 'incident_name_lookup.dart';
 import 'incident_query.dart';
 
 /// The member history already loaded for an expanded incident.
@@ -215,6 +216,21 @@ final class IncidentFeedController extends ChangeNotifier {
   /// Runs one UI deadline using the console's injected timer.
   Timer schedule(Duration delay, VoidCallback callback) =>
       _timer(delay, callback);
+
+  /// Looks up the names in the menu of [kind]. It asks beside the list and never moves it.
+  ///
+  /// The caller disposes of it when the menu closes.
+  IncidentNameLookup lookUp(ConsoleChoiceKind kind) => IncidentNameLookup(
+    kind: kind,
+    ask: (prefix) => _api.choices(kind, prefix),
+    timer: _timer,
+    list: this,
+    offline: () => _offline || _phase == ConsolePhase.reconnecting,
+    read: () => _read,
+    answers: _answers,
+    accepts: _accepted,
+    stops: _stopFor,
+  );
 
   /// The current canonical window row for [id].
   ConsoleIncidentView? currentRow(String id) => _current[id];
@@ -584,9 +600,13 @@ final class IncidentFeedController extends ChangeNotifier {
     final counted = result.matchedOpen != null && result.matchedEnded != null;
     final searched =
         query.q != null || query.from != null || query.until != null;
+    final named = ConsoleChoiceKind.values.any(
+      (kind) => chosenName(query, kind) != null,
+    );
     if ((counted || query == defaultIncidentQuery) &&
         (result.summaryMatches != null || !searched) &&
-        (result.groupCounts != null || query.group == null)) {
+        (result.groupCounts != null || query.group == null) &&
+        (result.selectedNames != null || !named)) {
       return true;
     }
     // A server without the query answered with its own list.

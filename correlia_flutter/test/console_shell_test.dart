@@ -2479,6 +2479,10 @@ void main() {
     String? from,
     String? until,
     ConsoleIncidentGroup? group,
+    String? team,
+    String? owner,
+    String? rule,
+    String? source,
   }) => ConsoleIncidentQuery(
     status: status,
     severity: severity,
@@ -2487,6 +2491,10 @@ void main() {
     from: from,
     until: until,
     group: group,
+    team: team,
+    owner: owner,
+    rule: rule,
+    source: source,
   );
 
   /// Records what the console asks the browser to do with its history.
@@ -2700,6 +2708,88 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
       expect(incidents.queries.last, query, reason: path);
+    }
+  });
+
+  testWidgets('NF1 Share exact identities', (tester) async {
+    await useRealFont(tester);
+    const id = '0190a6f0-1111-7000-8000-00000000000a';
+    const every =
+        '/?source=$id&rule=Disk.full_1-a&owner=$id&team=key%3Astorage'
+        '&group=rule&from=2026-12-30T14%3A10%3A00%2B01%3A00&q=disk';
+    for (final (path, query, link) in [
+      (
+        '/?team=key%3Astorage&group=rule&owner=free',
+        choices(group: .rule, team: 'key:storage', owner: 'free'),
+        '/incidents?st=open&group=rule&team=key%3Astorage&owner=free',
+      ),
+      (
+        '/incidents?%74eam=mine&owner=me',
+        choices(team: 'mine', owner: 'me'),
+        '/incidents?st=open&team=mine&owner=me',
+      ),
+      (
+        '/incidents?team=none&sort=sev&group=none',
+        choices(team: 'none'),
+        '/incidents?st=open&team=none',
+      ),
+      for (final key in ['mine', 'none', 'key:', ' A b:C+d ', 'Zoë', '٣' * 128])
+        (
+          '/incidents?team=key:${Uri.encodeQueryComponent(key)}',
+          choices(team: 'key:$key'),
+          '/incidents?st=open&team=key%3A${Uri.encodeQueryComponent(key)}',
+        ),
+      (
+        every,
+        choices(
+          q: 'disk',
+          from: '2026-12-30T13:10:00Z',
+          group: .rule,
+          team: 'key:storage',
+          owner: id,
+          rule: 'Disk.full_1-a',
+          source: id,
+        ),
+        '/incidents?st=open&q=disk&from=2026-12-30T13%3A10%3A00Z&group=rule'
+            '&team=key%3Astorage&owner=$id&rule=Disk.full_1-a&source=$id',
+      ),
+    ]) {
+      // Nothing the link names exists any more, and the list still obeys it.
+      incidents.initial = window(
+        [incident('1')],
+        matchedOpen: 1,
+        matchedEnded: 0,
+        reasons: {},
+        groupCounts: query.group == null ? null : {'1': 1},
+        names: [],
+      );
+      session.who = null;
+      final reports = recordHistory(tester, path);
+      final before = incidents.queries.length;
+      final browser = await reload(tester, path);
+      expect(incidents.queries.length, before, reason: path);
+      await enterAs(tester, ada);
+      await tester.pumpAndSettle();
+      expect(incidents.queries.skip(before), [query], reason: path);
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(reports.toSet(), {('${Uri.parse(path)}', true)});
+
+      await tester.tap(find.bySemanticsLabel(RegExp('^Status: ')));
+      await tester.pumpAndSettle();
+      reports.clear();
+      await tester.tap(find.byType(MenuItemButton).at(1));
+      await tester.pumpAndSettle();
+      expect(reports, [(link, false)]);
+      final open = query.copyWith(status: .open);
+      expect(incidents.queries.last, open, reason: path);
+      await tab(tester, 'alerts');
+      await tab(tester, 'incidents');
+      expect('${browser.value.uri}', link);
+      for (final (path, wanted) in [(path, query), (link, open)]) {
+        await browseTo(tester, browser, path);
+        expect(browser.value.uri, Uri.parse(path));
+        expect(incidents.queries.last, wanted, reason: path);
+      }
     }
   });
 
@@ -3681,6 +3771,31 @@ void main() {
       'group=other&from=yesterday',
       'from=2026-12-30&from=2026-12-31',
       'from=yesterday&team=storage',
+      for (final name in [
+        'team',
+        'team=',
+        'team=Mine',
+        'team=key:',
+        'team=key:%20%09',
+        'team=key:a%00',
+        'team=key:${'a' * 129}',
+        'team=mine&%74eam=none',
+        'owner=',
+        'owner=Free',
+        'owner=person:0190a6f0-1111-7000-8000-00000000000a',
+        'owner=0190A6F0-1111-7000-8000-00000000000A',
+        'owner=0190a6f0111170008000000000000000a',
+        'rule=',
+        'rule=.disk',
+        'rule=disk%20full',
+        'rule=${'a' * 65}',
+        'source=free',
+        'source=me',
+        'source=icinga',
+      ]) ...[
+        name,
+        if (name.endsWith('=')) '$name&from=yesterday',
+      ],
     ]) {
       final path = '/incidents?$terms';
       final decodes = !terms.endsWith('%FF');

@@ -25,7 +25,7 @@
 | incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | green |
 | incident-list-query → Share the incident criteria without widening them | SG1 A link keeps its meaning | `correlia_flutter/test/console_shell_test.dart` | `SG1 A link keeps its meaning` | green |
 | incident-list-query → Share the incident criteria without widening them | SG1-G Grouped links and bad choices | `correlia_flutter/test/console_shell_test.dart` | `SG1-G Grouped links and bad choices` | green |
-| incident-list-query → Share the incident criteria without widening them | NF1 Share exact identities | `correlia_flutter/test/console_shell_test.dart` | `NF1 Share exact identities` | red |
+| incident-list-query → Share the incident criteria without widening them | NF1 Share exact identities | `correlia_flutter/test/console_shell_test.dart` | `NF1 Share exact identities` | green |
 | incident-list-query → Match exact choices before ranking | NF2 Validate decoded requests | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF2 Validate decoded requests` | green |
 | incident-list-query → Match exact choices before ranking | NF3 Assignments and shortcuts | `correlia_server/test/db/incident_console_feed_test.dart` | `NF3 Assignments and shortcuts` | green |
 | incident-list-query → Match exact choices before ranking | NF4 Rule and member identity | `correlia_server/test/db/incident_console_feed_test.dart` | `NF4 Rule and member identity` | green |
@@ -37,7 +37,7 @@
 | team-access → Scope names before disclosing a choice | NF10 A grant changes during a lookup | `correlia_server/test/db/incident_console_feed_test.dart` | `NF10 A grant changes during a lookup` | green |
 | change-feed → Return evidence for exact filters | NF11 Quiet and empty windows | `correlia_server/test/db/incident_console_feed_test.dart` | `NF11 Quiet and empty windows` | green |
 | change-feed → Return evidence for exact filters | NF12 Two places and one deadline | `correlia_server/test/db/incident_console_read_budget_test.dart` | `NF12 Two places and one deadline` | green |
-| change-feed → Return evidence for exact filters | NF13 Mixed server answers | `correlia_flutter/test/incident_feed_controller_test.dart` | `NF13 Mixed server answers` | red |
+| change-feed → Return evidence for exact filters | NF13 Mixed server answers | `correlia_flutter/test/incident_feed_controller_test.dart` | `NF13 Mixed server answers` | green |
 | change-feed → Return evidence for exact filters | NF14 Old calls and new admission | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF14 Old calls and new admission` | green |
 | operator-console → Explain search results at every width | SG15 Operate the controls | `correlia_flutter/test/incident_console_test.dart` | `SG15 Operate the controls` | red |
 | operator-console → Explain search results at every width | SG16 Reasons and changing matches | `correlia_flutter/test/incident_console_test.dart` | `SG16 Reasons and changing matches` | green |
@@ -48,7 +48,7 @@
 | operator-console → Choose one exact name at a time | NF16 Read and operate every state | `correlia_flutter/test/incident_console_test.dart` | `NF16 Read and operate every state` | red |
 | operator-console → Choose one exact name at a time | NF17 Count and clear | `correlia_flutter/test/console_shell_test.dart` | `NF17 Count and clear` | red |
 | operator-console → Keep lists and choices in the same session | NF18 Slow, empty or failed lookup | `correlia_flutter/test/incident_console_test.dart` | `NF18 Slow, empty or failed lookup` | red |
-| operator-console → Keep lists and choices in the same session | NF19 Ignore obsolete lookups | `correlia_flutter/test/incident_feed_controller_test.dart` | `NF19 Ignore obsolete lookups` | red |
+| operator-console → Keep lists and choices in the same session | NF19 Ignore obsolete lookups | `correlia_flutter/test/incident_feed_controller_test.dart` | `NF19 Ignore obsolete lookups` | green |
 | operator-console → Keep lists and choices in the same session | NF20 Read through a change | `correlia_flutter/test/incident_console_test.dart` | `NF20 Read through a change` | red |
 | operator-console → Keep lists and choices in the same session | NF21 Rights and recovery | `correlia_flutter/test/console_shell_test.dart` | `NF21 Rights and recovery` | red |
 
@@ -68,9 +68,9 @@ The independent review returned APPROVE_WITH_CHANGES without blockers. The coord
 
 ## 3. Preserve links and reject obsolete answers
 
-- [ ] 3.1 Extend the existing fake window and FakeIncidentApi with missing versus empty selections and controlled menu completions. Start NF1, NF13 and NF19 red. Exercise direct links before sign-in, encoded delimiters, duplicate decoded terms, mine versus key:mine, none versus key:none, bad time precedence, history, a late denial, old snapshots and old feed windows with both earlier maps.
-- [ ] 3.2 Extend readIncidentLink, incidentAddress and the existing controller response gate. Pass NF1, NF13, IQ5/6, SG1, SG1-G and SG10 with all optional fields, empty and Ended only. Retain the invalid untagged team cases. Check no address, badge, cursor or speech effects on rejection. Update sharing examples, UUIDv7 creation-time disclosure and removed source ID behavior in docs/sign-in.md and correlia_flutter/README.md.
-- [ ] 3.3 Add the adapter and scoped menu request to IncidentFeedController. Pass NF19 with controlled completions and an injected clock. Check 299 and 300 ms, bursts during opening and later requests, only newest text, clearing, A/B/A, stale errors and stamps, rapid reopen, safe local narrowing at 50, remote at 51 and non-ASCII fallback. No cross-visit queue. Keep timer and visit logic in the tested lookup boundary used by the picker. Run SR1 through SR5 and IQ14/15/17. Verify a busy lookup does not move a live retry and no obsolete call starts after disposal.
+- [x] 3.1 Extend the existing fake window and FakeIncidentApi with missing versus empty selections and controlled menu completions. Start NF1, NF13 and NF19 red. Exercise direct links before sign-in, encoded delimiters, duplicate decoded terms, mine versus key:mine, none versus key:none, bad time precedence, history, a late denial, old snapshots and old feed windows with both earlier maps.
+- [x] 3.2 Extend readIncidentLink, incidentAddress and the existing controller response gate. Pass NF1, NF13, IQ5/6, SG1, SG1-G and SG10 with all optional fields, empty and Ended only. Retain the invalid untagged team cases. Check no address, badge, cursor or speech effects on rejection. Update sharing examples, UUIDv7 creation-time disclosure and removed source ID behavior in docs/sign-in.md and correlia_flutter/README.md.
+- [x] 3.3 Add the adapter and scoped menu request to IncidentFeedController. Pass NF19 with controlled completions and an injected clock. Check 299 and 300 ms, bursts during opening and later requests, only newest text, clearing, A/B/A, stale errors and stamps, rapid reopen, safe local narrowing at 50, remote at 51 and non-ASCII fallback. No cross-visit queue. Keep timer and visit logic in the tested lookup boundary used by the picker. Run SR1 through SR5 and IQ14/15/17. Verify a busy lookup does not move a live retry and no obsolete call starts after disposal.
 
 ## 4. Operate the approved controls
 
