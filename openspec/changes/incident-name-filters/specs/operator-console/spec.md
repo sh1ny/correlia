@@ -1,5 +1,23 @@
 ## MODIFIED Requirements
 
+### Requirement: Explain search results at every width
+
+The console SHALL place Search and the opening-time button on one new line above the existing choices in direct mode. In folded mode keep Search outside Filters and open the time fields inside it. Explain a summary-only hit without loading member pages. Preserve the existing busy, connection, selection, focus and access rules when a match changes.
+
+#### Scenario: SG15 Operate the controls
+- **WHEN** a reader uses keyboard, touch and speech at the IQ13 widths and 680 px in both themes and scales
+- **THEN** the disclosure counts status, severity, one range and each chosen name, never order, group or the visible text. Open only, Error and above, full, a range and Newest first give "Filters, 3 set". Name the applied choices behind it. The time box opens under its button in direct mode. Provide the full applied range even when the button must shorten
+- **AND** keep editing keys local. Tab reaches each action and then one list stop. Escape closes the innermost box without discarding drafts and returns focus. Preserve focus and reading order across folds. Speak each field with its help or error and each repeated-time choice under its question
+
+#### Scenario: SG16 Reasons and changing matches
+- **WHEN** an incident matches only a current or departed summary, then a summary changes at equal incident version during selection or expansion
+- **THEN** show and speak "Found in a current alert" or "Found in a past alert" under the rule even before expansion. A direct hit has no such line. Refresh reasons and totals now. Preserve held positions, anchors, frozen expansions, re-entry and collapse under IQ16. Keep IQ12 empty and partial answers, including both omission counts
+
+#### Scenario: SG18 Busy, offline and lost access
+- **WHEN** a search gets busy, loses transport, changes offline and recovers during an identity check, then loses a grant or signs out with a late reply pending
+- **THEN** busy keeps loading or the same stale result and retries under UI33 and SR5, not Error. A timeout or current typed validation rejection uses UI28. A rejected first read shows Error without another query's rows. Try now and the ordinary automatic retry use the same criteria. Preserve IQ15 phases and badge. Offline shows the last success only for unchanged criteria. An offline choice changes the address but cannot start a read before identity succeeds. Resume only the latest query under IQ17
+- **AND** a changed stamp discards both lists, reasons, drafts, selections and announcements before replacement. Reapply the same address for current rights. Refusal clears both until Try again. Sign-out on Incidents shows the form at that address without results. Returning from Alerts cannot restore another session's hidden address. A stale response changes nothing
+
 ### Requirement: Choose grouping without applying drafts
 
 The console SHALL follow the approved grouping drawing in both themes through 200% text. Put Group beside opening time above Order in direct mode and after Order inside Filters otherwise. Apply changes immediately against committed criteria. Grouping and order are not restrictions. Clear filters keeps both. Ended only hides both choices and retains their values.
@@ -19,37 +37,40 @@ The console SHALL follow the approved grouping drawing in both themes through 20
 
 ### Requirement: Choose one exact name at a time
 
-The console SHALL offer Team, Owner, Rule and Source directly from 680 effective list pixels and inside Filters below that. Keep Search outside. Follow the owner-approved E drawing at both scales and in both themes. Every menu offers Any for its own kind. Apply only an explicit selection. Keep the menu search separate from the incident search, opening drafts and address.
+The console SHALL offer Team, Owner, Rule and Source as drawn in E1. Place them after Severity at 1,136 effective list pixels and above, on their own line from 680 to below 1,136 and inside Filters below 680. Keep Search outside. Follow typing under P2 without submitting a form. Apply only an explicit selection. Keep the menu text separate from the incident search, opening drafts and address.
 
-#### Scenario: NF15 Find and choose
-- **WHEN** Sam opens Team, types St, submits, pages, then chooses Storage or reselects it
-- **THEN** load the first page on open. Offer My teams for Team and Me and Not acknowledged for Owner without looking them up. Explain eligibility, past members for Source and shared identifiers. Editing alone clears obsolete hits and sends nothing. Find or Enter starts at zero. Next and Previous replace one page. Show keys for teams, full fallback IDs and the removal marker. A changed choice closes the menu, follows IQ15 once and keeps Filters open. Reselection only closes the menu
+#### Scenario: NF15 Type and choose
+- **WHEN** Sam opens Team, types St, selects Storage, then reselects it
+- **THEN** keep Any and the fixed choices available. Offer My teams and No team apart from actual teams and Acknowledged by me and Not acknowledged apart from people. Put No team third after Any team and My teams, with no extra words. A real No team in any capitalization shows its key in the menu, on the button and in the phone summary. Show Network with net and Storage without the redundant storage key. Show a source ID only in place of a missing name. Rows, not menus, mark removed people
+- **AND** keep matching suggestions visible while looking for more. Pin an absent selection once below the fixed choices. Choosing closes the menu, follows IQ15 once and keeps Filters open. Reselection only closes the menu. No link warning appears in these menus
 
 #### Scenario: NF16 Read and operate every state
 - **WHEN** the reader uses pointer, touch, keyboard and speech at the SG15-G widths, including short windows and 200 percent text
-- **THEN** reach all four controls without sideways scrolling. Open with Enter, Space or Down into the labelled field. Keep editing keys local. Tab and reverse Tab follow visible controls, arrows and Home or End move among options, Enter or Space selects, Escape closes the inner menu first. Return to the trigger or its folded counterpart. Row keys keep working
-- **AND** expose the kind, full value, checked and expanded states, key for namesakes, removal, help, progress, errors and page availability without relying on color. Long names remain fully readable on opening. No inaccessible focus behind an overlay. A resize across the fold closes the menu
+- **THEN** Enter, Space or Down opens the named dialog. Focus the field in direct mode and the chosen option in Filters. Down from the field reaches the first match or, when empty, the first option. Enter in the field moves to the first match and a second Enter chooses it. Up from the first line returns to the field. Arrows, Home and End move among options. Tab traverses the field, Try again if present, options and next control. Reverse Tab reverses this. Leaving closes the menu. Escape and selection return to the button. Crossing the fold closes the menu. Row keys stay local
+- **AND** expose full values, visible keys, checked and expanded states, help, status and field errors. Only choices belong inside the list. Keep labels readable on opening without sideways scrolling. Direct buttons shorten the longest names to a common cap at most 320 px with dots and full tooltips. Folded values wrap
+- **AND** in all four menus, if fewer than two lines of names would fit, keep the field at the top and scroll everything below it together within the window. Announce the first-50 hint immediately even at the bottom. Otherwise scroll only the names
 
 #### Scenario: NF17 Count and clear
 - **WHEN** Sam applies Open only, Error and above, full, 14:05 inclusive to 14:11 exclusive, By team, Newest first, Storage, Alex, disk-pressure and monitor-east
-- **THEN** show only 1042, Storage 1, Found in a past alert, Filtered: 1 of 4 open, navigation 4 open and Filters, 7 set. Count each name once, never search, group or order. Identify applied kinds in the short summary and expose values on opening and in speech. Hide threshold lines. Use IQ12 and SG16-L instead of ordinary totals when applicable
+- **THEN** show only 1042, Storage 1, Found in a past alert, Filtered: 1 of 4 open, navigation 4 open and Filters, 7 set. Say "Open only, error and above, opened 14:05 to 14:11, Storage, alex@example.test, disk-pressure, monitor-east, by team, newest first". Shorten names over 24 characters in the closed summary only. Give full values in speech and expanded rows. Count No team once. Hide threshold lines. Use IQ12 and SG16-L when applicable
 - **AND** preserve unfinished text and times on a choice. Any clears only its kind. Clear removes all restrictions and drafts, keeping `/incidents?sort=new&group=team` and SG12-G focus. Ended only retains names and hides Group and Order. A bad time link locks names until correction or reset
 
 ### Requirement: Keep lists and choices in the same session
 
-The console SHALL isolate each menu visit, submission and page. Apply only current answers under the active list rights. Never cache suggestions across visits. Reuse existing view replacement, refusal, offline and sign-out rules. Do not let a menu request advance the list, change history, interrupt live checks or apply a draft.
+The console SHALL isolate each menu visit and typed prefix. Apply only current answers under the active list rights. Never cache suggestions across visits. Reuse existing view replacement, refusal, offline and sign-out rules. Do not let a menu request advance the list, change history, interrupt live checks or apply a draft.
 
 #### Scenario: NF18 Slow, empty or failed lookup
 - **WHEN** a menu loads slowly, returns no names, receives busy, times out, is missing on an older server or rejects an overlong input
-- **THEN** distinguish loading, no matches, busy, failure and local input error. Preserve the current filter and list. Offer explicit retry for busy or failure and correction for bad input. No silent retries or directory fallback. Previous still works on an empty later page. Any remains usable. A valid unavailable selection shows a generic set value, not the supplied key
+- **THEN** distinguish loading, narrowing, more than 50, no names, no matches, busy, offline, failure and local input error as drawn. For zz keep `No team starts with "zz".` Keep fixed choices and the chosen name usable. Offer Try again for busy or failure. No silent retries. Before a link resolves show Chosen team, Chosen person, Chosen rule or Chosen source. Afterwards use Team not available, Person not available, Rule not available or Source not available for absent or hidden IDs alike. Never reflect an unverified identifier
 
-#### Scenario: NF19 Ignore obsolete pages
-- **WHEN** submissions A, B and A, page changes, dismissal, a history visit, loss of transport or a new list generation overtake a request
-- **THEN** stale success, error and stamp cannot paint, speak, focus, replace rights or change either list. A current different stamp or refusal takes priority over showing suggestions. Keep list wake, busy retry and safety work independent
+#### Scenario: NF19 Ignore obsolete lookups
+- **WHEN** the reader opens a menu and types A, B and A, then closes and reopens it, visits history, goes offline or changes the list while requests are outstanding
+- **THEN** request the empty prefix once per online opening. Narrow a complete opening result locally when matching is equivalent. Otherwise request only the newest valid text after 300 ms without edits and after any outstanding request of this visit finishes. Never overlap within a visit or queue across visits. Local and remote capital matching agree. A new visit can start immediately
+- **AND** stale success, error and stamp cannot paint, speak, focus, replace rights or change either list. A current different stamp or refusal takes priority over showing suggestions. Keep list wake, busy retry and safety work independent
 
 #### Scenario: NF20 Read through a change
 - **WHEN** Marta acknowledges expanded 1039 under Not acknowledged and By team, or the selected team changes name while a menu is open
-- **THEN** keep the menu's existing page and focus until another request or dismissal. Refresh the applied label now. Keep the 1039 details frozen under No team without a group count until collapse or return. Count one of four open and two of two ended. Preserve IQ16 and SG17 for collapsed moves and Show changes. The address stays put
+- **THEN** keep the menu's existing options and focus until another request or dismissal. Refresh the applied label now. Keep the 1039 details frozen under No team without a group count until collapse or return. Count one of four open and two of two ended. Preserve IQ16 and SG17 for collapsed moves and Show changes. The address stays put
 
 #### Scenario: NF21 Rights and recovery
 - **WHEN** the browser goes offline, clears one name, reconnects, loses Storage while browsing choices, faces refusal or signs out with a late request pending

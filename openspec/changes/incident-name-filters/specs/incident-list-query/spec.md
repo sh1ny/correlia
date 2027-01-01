@@ -27,8 +27,8 @@ At `/incidents` and `/` accept only `st=all|open|ended`, `severity=critical|erro
 
 #### Scenario: NF1 Share exact identities
 - **WHEN** a signed-out reader follows `/?team=key%3Astorage&group=rule&owner=free` and chooses Open only after confirmation
-- **THEN** write `/incidents?st=open&group=rule&team=key%3Astorage&owner=free` once. Accept `team=mine` for actual memberships and `team=key%3Amine` for the real key mine. Preserve every key character after `key:` including spaces, case, colon and encoded plus
-- **AND** accept `owner=free`, `owner=me` or a lowercase hyphenated person UUID, `source` as a lowercase hyphenated UUID and `rule` as an opening ID. Apply NF2 syntax. A repeated decoded name, empty key, raw untagged team key other than mine, malformed UUID or invalid rule uses IQ6 even alongside bad times. Valid unknown values stay set. Never include a prefix or resolved label
+- **THEN** write `/incidents?st=open&group=rule&team=key%3Astorage&owner=free` once. Accept `team=mine` for actual memberships, `team=none` for no assignment, and `team=key%3Amine` or `team=key%3Anone` for those real keys. Preserve every key character after `key:` including spaces, case, colon and encoded plus
+- **AND** accept `owner=free`, `owner=me` or a lowercase hyphenated person UUID, `source` as a lowercase hyphenated UUID and `rule` as an opening ID. Apply NF2 syntax. A repeated decoded name, empty key, raw untagged team key other than mine or none, malformed UUID or invalid rule uses IQ6 even alongside bad times. Valid unknown values stay set. Never include a prefix or resolved label
 
 ## ADDED Requirements
 
@@ -42,7 +42,7 @@ The server SHALL intersect at most one value of each kind with all existing rest
 
 #### Scenario: NF3 Assignments and shortcuts
 - **WHEN** an admin belongs only to Storage, an operator belongs to Network and an incident has no team
-- **THEN** mine follows each caller's memberships only, never unassigned rows. A specific key follows assignment despite a rename, namesake or alert team. Me compares the caller's own person reference. Free means null only. A removed person's UUID still matches their resolved acknowledgement. A bare machine UUID, malformed or unresolved reference cannot match a person or Free. A shared shortcut means the recipient's own rights
+- **THEN** mine follows each caller's memberships only, never unassigned rows. None matches only a null team on a readable incident, never a team named No team or keyed none. With No team and Not acknowledged, opening time, text and grouping still restrict and arrange only those readable matches. A specific key follows assignment despite a rename, namesake or alert team. Me compares the caller's own person reference. Free means null only. A removed person's UUID still matches their resolved acknowledgement. A bare machine UUID, malformed or unresolved reference cannot match a person or Free. A shared shortcut means the recipient's own rights
 
 #### Scenario: NF4 Rule and member identity
 - **WHEN** a removed opening rule has a longer namesake and a shared namespace contains alerts from two monitors, including several past placements on one, one missing record and an unrelated summary hit
@@ -52,14 +52,14 @@ The server SHALL intersect at most one value of each kind with all existing rest
 - **WHEN** all four restrictions combine with status, severity, bounds, order and grouping, with and without text, including 501 matching opens on one team behind higher nonmatches
 - **THEN** IQ1 to IQ4 and SG6 apply to the intersection. Return 500 of 501, count 501 for the group and omit one. With 499 open and two ended matches include only the first ended. Ended only returns both in the fixed order. Scope totals and threshold numbers never shrink with a restriction
 
-### Requirement: Find names without downloading a directory
+### Requirement: Look up names without downloading a directory
 
-`incidentConsole.choices` SHALL accept a kind, literal prefix and zero-based offset. Return up to 50 distinct eligible identities and whether another exists. Match the start of the displayed name after database lowercasing, including the empty prefix. Order by folded name then exact ID in byte order. Do not apply current list criteria or the 500 cut.
+`incidentConsole.choices` SHALL accept a kind and a literal prefix. Return the first 50 eligible identities and whether another exists. Match the start of the displayed name after database lowercasing, or of the key for a team and the ID for a source. An empty prefix matches all. Put an exact key or ID first, then order by folded name and exact ID in byte order. Do not apply current list criteria or the 500 cut.
 
 #### Scenario: NF6 Beyond the first fifty
 - **WHEN** a fixture has 2,000 teams, 20,000 people, 51 eligible Support namesakes, duplicate placements and prefixes including `%`, `_`, `!`, leading spaces and different case
-- **THEN** only eligible distinct names participate. Empty starts at the first page. Support gives keys support-01 to support-50 then support-51 without a repeat on unchanged data. Exactly 50 has no next page. Beyond the end gives an empty page. The last eligible person can be found by email. Use the full UUID as the name for an unnamed source
+- **THEN** only eligible distinct names participate. Empty gives the first 50. Support gives 50 names and says that more exist. support-51 then gives that one team first. Exactly 50 says nothing more exists. The last eligible person can be reached by email, a named or unnamed source by UUID and a rule by its exact ID. Prefer exact spelling before folded ties so keys differing only in case remain reachable
 
 #### Scenario: NF7 Bound the request
-- **WHEN** a viewer requests a negative, nonmultiple-of-50 or greater than 2147483600 offset, or a prefix containing a control or more than 254 scalars
-- **THEN** reject before a read slot with a typed HTTP 400 `invalid_choices`, no echo or partial page. Accept zero and 254 valid scalars. Unknown kinds and wrong types fail decoding without data
+- **WHEN** a viewer requests a prefix containing a control or more than 254 scalars
+- **THEN** reject before a read slot with a typed HTTP 400 `invalid_choices`, no echo or partial result. Accept zero and 254 valid scalars. Unknown kinds and wrong types fail decoding without data

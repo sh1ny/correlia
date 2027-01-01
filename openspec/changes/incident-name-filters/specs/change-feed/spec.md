@@ -2,7 +2,7 @@
 
 ### Requirement: Return evidence for exact filters
 
-Both incident list calls SHALL return `selectedNames` in the window whenever any name restriction applies, even if empty. Resolve only eligible specific choices, independent of other filters, in the same view. A choice page SHALL carry the same `accessStamp` as a list under the same rights. Preserve existing incident read admission, deadline and ledger behavior.
+Both incident list calls SHALL return `selectedNames` in the window whenever any name restriction applies, even if empty. Resolve only eligible specific choices, independent of other filters, in the same view. A choice result SHALL carry the same `accessStamp` as a list under the same rights. Preserve existing incident read admission, deadline and ledger behavior.
 
 #### Scenario: NF11 Quiet and empty windows
 - **WHEN** a team or monitor changes name, a person leaves or an assignment changes at equal incident version, then a snapshot and a feed with no activity match no rows
