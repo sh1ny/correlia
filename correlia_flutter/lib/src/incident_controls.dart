@@ -1342,20 +1342,22 @@ final class _Option extends StatelessWidget {
                     ? CrossAxisAlignment.start
                     : CrossAxisAlignment.center,
                 children: [
-                  Container(
-                    width: mark,
-                    height: 16 * scale,
-                    margin: EdgeInsets.only(top: named ? 2 * scale : 0),
-                    child: selected
-                        ? FittedBox(
-                            child: ConsoleGlyph(
-                              ConsoleSymbol.cleared,
-                              color: colors.ink,
-                            ),
-                          )
-                        : null,
-                  ),
-                  SizedBox(width: (tight ? 4 : 8) * scale),
+                  if (radio) ...[
+                    Container(
+                      width: mark,
+                      height: 16 * scale,
+                      margin: EdgeInsets.only(top: named ? 2 * scale : 0),
+                      child: selected
+                          ? FittedBox(
+                              child: ConsoleGlyph(
+                                ConsoleSymbol.cleared,
+                                color: colors.ink,
+                              ),
+                            )
+                          : null,
+                    ),
+                    SizedBox(width: (tight ? 4 : 8) * scale),
+                  ],
                   Expanded(child: text),
                   if (end case final end?)
                     Padding(
@@ -2064,6 +2066,7 @@ final class _ChoiceButton extends StatelessWidget {
     this.spoken,
     this.after,
     this.cuts = false,
+    this.small = false,
     this.quiet = false,
     required this.active,
     required this.open,
@@ -2082,6 +2085,9 @@ final class _ChoiceButton extends StatelessWidget {
 
   /// Whether a narrow button cuts [shown] and does not wrap it.
   final bool cuts;
+
+  /// Whether the button gives up space at its sides for [shown].
+  final bool small;
 
   /// Whether [shown] says that there is no choice, in the weight of a text.
   final bool quiet;
@@ -2103,7 +2109,12 @@ final class _ChoiceButton extends StatelessWidget {
           open: open,
           height: height,
           padding:
-              EdgeInsets.only(left: tight ? 9 : 14, right: tight ? 7 : 11) *
+              (small
+                      ? const EdgeInsets.only(left: 7, right: 5)
+                      : EdgeInsets.only(
+                          left: tight ? 9 : 14,
+                          right: tight ? 7 : 11,
+                        )) *
                   scale +
               EdgeInsets.symmetric(vertical: folded ? 6 : 0),
         ),
@@ -2111,7 +2122,7 @@ final class _ChoiceButton extends StatelessWidget {
           child: Row(
             mainAxisSize: folded ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: 8 * scale,
+            spacing: (small ? 3 : 8) * scale,
             children: [
               Flexible(
                 child: Text.rich(
@@ -2391,10 +2402,9 @@ final class _Submit extends StatelessWidget {
   }
 }
 
-/// Speaks [child] as disabled under [label] while it still takes the focus.
-///
-/// Without a [label] it changes nothing.
-final class _Held extends StatelessWidget {
+/// Speaks [child] as the disabled [label], if there is one, and lets it keep the
+/// focus.
+final class _Held extends StatefulWidget {
   const _Held({
     required this.focus,
     required this.label,
@@ -2407,19 +2417,47 @@ final class _Held extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([focus]),
-    builder: (context, child) => Semantics(
-      label: label,
-      button: label != null && button ? true : null,
-      enabled: label == null ? null : false,
-      focusable: label == null ? null : true,
-      focused: label == null ? null : focus!.hasFocus,
-      excludeSemantics: label != null,
-      child: child,
-    ),
-    child: child,
-  );
+  State<_Held> createState() => _HeldState();
+}
+
+final class _HeldState extends State<_Held> {
+  // Flutter never gives the focus of the browser to something disabled. So the
+  // focus arrives first, and the next frame says that it is disabled.
+  var _arrived = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focus?.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    widget.focus?.removeListener(_follow);
+    super.dispose();
+  }
+
+  void _follow() {
+    setState(() => _arrived = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _arrived = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final held = widget.label != null;
+    final focused = widget.focus?.hasFocus ?? false;
+    return Semantics(
+      label: widget.label,
+      button: held && widget.button ? true : null,
+      enabled: held ? focused && !_arrived : null,
+      focusable: held ? true : null,
+      focused: held ? focused : null,
+      excludeSemantics: held,
+      child: widget.child,
+    );
+  }
 }
 
 /// A button that reads like a link and stands beside a stronger one.

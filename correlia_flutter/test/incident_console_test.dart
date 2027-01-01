@@ -6557,6 +6557,24 @@ void main() {
       tester.getSemantics(item('Heartbeats')),
       isSemantics(isChecked: true, isFocused: true),
     );
+    // A browser gives the focus only to what is not disabled yet.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    final night = find.bySemanticsLabel(RegExp('^Night shift')).first;
+    for (final enabled in [true, false]) {
+      expect(
+        tester.getSemantics(night),
+        isSemantics(
+          hasEnabledState: true,
+          isEnabled: enabled,
+          isFocused: true,
+          isChecked: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(dialog, findsOneWidget);
     // A matching saved view can be kept a second time.
     expect(boxButton('Save as view'), findsOneWidget);
 
@@ -6694,6 +6712,7 @@ void main() {
         tester.getSemantics(dialog),
         isSemantics(label: 'Remove this view? $longName'),
       );
+      shows(inside(find.text('Remove this view?')));
       expect(hasFocus(boxButton('Cancel')), isTrue);
       await press(tester, LogicalKeyboardKey.tab);
       expect(hasFocus(boxButton('Remove view')), isTrue);

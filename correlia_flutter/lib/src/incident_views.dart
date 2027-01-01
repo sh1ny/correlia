@@ -318,7 +318,13 @@ final class _IncidentViewsState extends State<IncidentViews> {
       final back = HardwareKeyboard.instance.isShiftPressed;
       final to = _stops.indexWhere((node) => node.hasFocus) + (back ? -1 : 1);
       if (to >= 0 && to < _stops.length) {
-        _goTo(_stops[to]);
+        final node = _stops[to];
+        _goTo(node);
+        if (node == _first || node == _second) {
+          // The buttons end the box. This shows the last one with its ring.
+          final box = Scrollable.of(node.context!).position;
+          box.jumpTo(box.maxScrollExtent);
+        }
       } else if (!_waits) {
         _close();
         // The box would otherwise come next.
@@ -402,6 +408,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
                     ? words.viewNoneOld
                     : words.viewNoneSpoken,
                 cuts: true,
+                small: width <= 200,
                 quiet: unnamed,
                 active: now != null && now.id != 0,
                 open: _step != null && _step != .save,
@@ -422,7 +429,13 @@ final class _IncidentViewsState extends State<IncidentViews> {
                 active: _step == .save,
                 height: entry,
                 padding: EdgeInsets.symmetric(
-                  horizontal: (tight ? 8 : (width < 700 ? 15 : 13)) * scale,
+                  horizontal:
+                      (width <= 200
+                          ? 7
+                          : tight
+                          ? 8
+                          : (width < 700 ? 15 : 13)) *
+                      scale,
                 ),
               ),
               child: ExcludeSemantics(
@@ -458,6 +471,8 @@ final class _IncidentViewsState extends State<IncidentViews> {
                 child: _Keys(
                   onKey: _key,
                   child: SingleChildScrollView(
+                    // Each step starts at its top.
+                    key: ValueKey(_step),
                     primary: false,
                     padding: EdgeInsets.all(4 * scale),
                     child: KeyedSubtree(
