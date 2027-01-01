@@ -486,6 +486,30 @@ incidents of error and above, newest first:
   **Not grouped** works at once. To go back, restore and reload the earlier console before the servers.
   Grouped links show "This link does not work" until you upgrade again. Grouping stores
   nothing and changes no table.
+- `team`, `owner`, `rule` and `source` are optional too. Each keeps only the incidents that match one exact
+  value, and together with the other fields all of them must match:
+
+  | Field | Values |
+  |---|---|
+  | `team` | `mine` for the teams in which the caller has a role, `none` for incidents without a team, or `key:` and the exact team key, such as `key:storage`. |
+  | `owner` | `me`, `free` for incidents that nobody has acknowledged, or a person's ID. |
+  | `rule` | The ID of the opening rule. |
+  | `source` | The ID of the source of any current or past alert in the incident. |
+
+  ```json
+  {"query": {"status": "open", "severity": "any", "sort": "newest", "team": "key:storage", "owner": "free"}}
+  ```
+
+- Get the IDs from [`choices`](#incident-names). `mine` and `me` mean whoever makes the call. An installation admin
+  reads every team, but `mine` gives only the teams they belong to. An owner who is not a known person matches no ID.
+- `selectedNames` gives the current name of each chosen ID that the caller may read, also when no incident matches.
+  The server always sends it for these fields, also when it is empty. `mine`, `none`, `me` and `free` have no entry.
+- An ID that does not exist and one that the caller may not read get the same answer: no matches and no name.
+- A wrong value gives `invalid_team`, `invalid_owner`, `invalid_rule` or `invalid_source`, in this order and
+  after the errors above.
+- If you sent one of the four and the answer has no `selectedNames`, the server is older and ignored it. Do not use
+  that answer. Upgrade all servers before the consoles, and go back in the opposite order. Until then a list with
+  these filters shows an error. The filters store nothing and change no table.
 - Rights apply before the search and before groups are counted, so a match, a count or an error never tells about an incident or
   alert the person cannot read. The text itself has less protection. In the console it is part of
   the address, so it stays in the browser history and in every shared link. A server or proxy that

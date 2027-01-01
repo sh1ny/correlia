@@ -615,12 +615,15 @@ Future<void> _whileFull(
     final reads = [
       for (var n = 0; n < 2; n++) read().whenComplete(() => settled++),
     ];
-    while (settled == 0 && await waiting() < 2) {}
-    await body();
-    held = await waiting() == 2;
-    release.complete();
-    await lock;
-    await Future.wait(reads);
+    try {
+      while (settled == 0 && await waiting() < 2) {}
+      await body();
+      held = await waiting() == 2;
+    } finally {
+      release.complete();
+      await lock;
+      await Future.wait(reads);
+    }
   }
 }
 
@@ -1261,6 +1264,142 @@ void main() {
         () => send(paths.first, const {'q': 'a'}, token: viewer.token),
         refuseAll,
       );
+    }),
+  );
+
+  test(
+    'NF2 Validate decoded requests',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      const person = 'abcdef00-0000-4000-8000-00000000000a';
+      const bad = {
+        'q': 'le\nak',
+        'from': 'leak',
+        'team': 'leak',
+        'owner': 'leak',
+        'rule': 'leak leak',
+        'source': 'leak',
+      };
+      const good = {
+        'q': 'a',
+        'from': '2026-12-30T13:10:00Z',
+        'until': '2026-12-30T13:10:00Z',
+      };
+      final refused = <(Map<String, Object?>, String)>[
+        (bad, 'invalid_q'),
+        ({...bad, 'q': 'a'}, 'invalid_from'),
+        ({...bad, ...good}, 'until_not_after_from'),
+        for (final field in ['team', 'owner', 'rule', 'source'])
+          (
+            {...bad, 'q': null, 'from': null}..removeWhere(
+              (name, _) => switch (field) {
+                'owner' => name == 'team',
+                'rule' => name == 'team' || name == 'owner',
+                'source' => name != 'source',
+                _ => false,
+              },
+            ),
+            'invalid_$field',
+          ),
+        for (final team in [
+          '',
+          'key:',
+          'key: ',
+          'Mine',
+          'storage',
+          ' key:a',
+          'key:a\u0085',
+          'key:a\ud800',
+          'key:${'x' * 129}',
+        ])
+          ({'team': team}, 'invalid_team'),
+        for (final id in [
+          '',
+          person.toUpperCase(),
+          person.replaceAll('-', ''),
+          '{$person}',
+          '$person\n',
+          ' $person',
+        ]) ...[
+          ({'owner': id}, 'invalid_owner'),
+          ({'source': id}, 'invalid_source'),
+        ],
+        ({'owner': 'person:$person'}, 'invalid_owner'),
+        ({'source': 'free'}, 'invalid_source'),
+        for (final rule in ['', '-a', 'a b', 'é', 'a\n', 'x' * 65])
+          ({'rule': rule}, 'invalid_rule'),
+      ];
+      const paths = [
+        ('incidentConsole/snapshot', <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+      ];
+      Future<RawReply> send(
+        (String, Map<String, Object?>) path,
+        Map<String, Object?> more,
+      ) => _send(child, (
+        .viewer,
+        path.$1,
+        {
+          ...path.$2,
+          'query': {..._query, ...more},
+        },
+      ), viewer.token);
+      Future<void> refuse(List<(Map<String, Object?>, String)> refused) async {
+        for (final path in paths) {
+          final replies = await Future.wait([
+            for (final (more, _) in refused) send(path, more),
+          ]);
+          for (final (index, reply) in replies.indexed) {
+            final (more, code) = refused[index];
+            expect(reply.status, 400, reason: '$more');
+            expect(jsonDecode(reply.body), {
+              'className': 'IncidentConsoleException',
+              'data': {
+                '__className__': 'IncidentConsoleException',
+                'code': code,
+              },
+            }, reason: '$more');
+          }
+        }
+      }
+
+      await refuse(refused);
+      // The two reads give up after two seconds, so only the first of each.
+      await _whileFull(
+        p,
+        () => send(paths.first, const {}),
+        () => refuse(refused.sublist(0, 7)),
+      );
+      for (final path in paths) {
+        for (final more in [
+          {'team': 'mine', 'owner': 'me'},
+          {'team': 'none', 'owner': 'free'},
+          for (final key in ['mine', ' a:+ ', '\u{1d4d0}' * 128])
+            {'team': 'key:$key', 'owner': person},
+          {'rule': 'A${'._-z' * 15}123', 'source': person},
+        ]) {
+          var reply = await send(path, more);
+          // Only a slow machine uses up the time limit of so small a read.
+          while (_answer(reply) == 'console_read_failed') {
+            reply = await send(path, more);
+          }
+          expect(reply.status, 200, reason: '$more ${reply.body}');
+          expect(reply.body, contains('"selectedNames":[]'));
+        }
+        for (final field in ['team', 'owner', 'rule', 'source']) {
+          for (final wrong in <Object>[
+            1,
+            true,
+            ['leak'],
+            {'leak': 1},
+          ]) {
+            final reply = await send(path, {field: wrong});
+            expect(reply.status, anyOf(400, 500), reason: '$field $wrong');
+            expect(reply.body, isNot(contains('rows')));
+          }
+        }
+      }
     }),
   );
 

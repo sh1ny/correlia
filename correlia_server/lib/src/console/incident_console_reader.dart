@@ -173,32 +173,66 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
   }
 
   /// Selects `id`, `label` and the exact `term` of each name of [kind] that
-  /// the person may read. Needs [sourceNames].
-  static String _names(ConsoleChoiceKind kind, ListScope scope) {
-    String used(String column, [String join = '']) =>
+  /// the person may read, or only of the parameter [one]. Needs [sourceNames].
+  static String _names(ConsoleChoiceKind kind, ListScope scope, [String? one]) {
+    String used(String column, {String? only, String join = ''}) =>
         '''
-      SELECT DISTINCT $column AS id FROM incidents i $join
+      SELECT ${one == null ? 'DISTINCT' : ''} $column AS id FROM incidents i $join
       CROSS JOIN ${ReadScope.caller}
       WHERE ${scope.reads('i')} AND i.tenant=@tenant
-        AND i.crossed_version IS NOT NULL''';
+        AND i.crossed_version IS NOT NULL
+        ${one == null ? '' : 'AND $column=${only ?? one} LIMIT 1'}''';
     return switch (kind) {
       .team =>
         '''
       SELECT t.team_id AS id,t.name AS label,t.team_id AS term
       FROM (SELECT key AS team_id,name FROM team) t
-      CROSS JOIN ${ReadScope.caller} WHERE ${scope.reads('t')}''',
+      CROSS JOIN ${ReadScope.caller} WHERE ${scope.reads('t')}
+      ${one == null ? '' : 'AND t.team_id=$one'}''',
       .owner =>
         '''
       SELECT p.id::text AS id,p.email AS label,p.email AS term
-      FROM (${used('i.owner_ref')}) o
+      FROM (${used('i.owner_ref', only: "'person:'||$one")}) o
       JOIN person p ON 'person:'||p.id::text=o.id''',
       .rule => 'SELECT id,id AS label,id AS term FROM (${used('i.rule_id')}) r',
       .source =>
         '''
       SELECT s.id,COALESCE(names.name,s.id) AS label,s.id AS term
-      FROM (${used('a."sourceInstance"', _joinAlerts)}) s
+      FROM (${used('a."sourceInstance"', join: _joinAlerts)}) s
       LEFT JOIN source_names names ON names.id=s.id''',
     };
+  }
+
+  /// Finds the current name of each of [chosen] that the person may read.
+  Future<List<ConsoleNameChoice>> _selected(
+    Map<ConsoleChoiceKind, String> chosen,
+    ListScope scope,
+  ) async {
+    if (chosen.isEmpty) return [];
+    final each = [
+      for (final kind in chosen.keys)
+        "SELECT '${kind.name}' AS kind,id,label "
+            "FROM (${_names(kind, scope, '@${kind.name}::text')}) n",
+    ];
+    final rows = await _sql.query(
+      '''
+      WITH $sourceNames
+      ${each.join(' UNION ALL ')}
+    ''',
+      {
+        if (chosen.keys.any((kind) => kind != .team)) 'tenant': _tenant,
+        for (final MapEntry(:key, :value) in chosen.entries) key.name: value,
+        ...scope.parameters,
+      },
+    );
+    return [
+      for (final row in rows)
+        ConsoleNameChoice(
+          kind: ConsoleChoiceKind.values.byName(row[0] as String),
+          id: row[1] as String,
+          label: row[2] as String,
+        ),
+    ]..sort((a, b) => a.kind.index.compareTo(b.kind.index));
   }
 
   /// Reads the links of a crossed incident without loading any details of the
@@ -280,12 +314,36 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       if (search.until != null)
         ' AND (i.opened_seconds,i.opened_nanos)<(@untilSeconds,@untilNanos)',
     ].join();
-    final restricted = levels != null || bounds.isNotEmpty;
+    final names = [
+      switch (search.team) {
+        null => '',
+        'none' => ' AND i.team_id IS NULL',
+        'mine' =>
+          ' AND EXISTS (SELECT 1 FROM team_member mine '
+              'WHERE mine.team_id=i.team_id AND mine.person_id=@callerId::uuid)',
+        _ => ' AND i.team_id=@team',
+      },
+      switch (search.owner) {
+        null => '',
+        'free' => ' AND i.owner_ref IS NULL',
+        'me' => " AND i.owner_ref='person:'||@callerId::uuid::text",
+        // An ID that matches nobody is no person.
+        _ =>
+          " AND i.owner_ref='person:'||@owner::text "
+              'AND EXISTS (SELECT 1 FROM person WHERE id=@owner::text::uuid)',
+      },
+      if (search.rule != null) ' AND i.rule_id=@rule',
+      if (search.source != null)
+        ' AND EXISTS (SELECT 1 FROM incident_alerts m '
+            'JOIN alerts a ON a.id=m.alert_id '
+            'WHERE m.incident_id=i.id AND a."sourceInstance"=@source)',
+    ].join();
+    final restricted = levels != null || bounds.isNotEmpty || names.isNotEmpty;
     const crossedOpen = "i.crossed_version IS NOT NULL AND i.status='open'";
     const crossedEnded = "i.crossed_version IS NOT NULL AND i.status<>'open'";
     // An open incident matches by its current severity, an ended one by its peak.
     String matching(String crossed, String severity) =>
-        '$crossed${levels == null ? '' : ' AND i.$severity=ANY(@levels::text[])'}$bounds';
+        '$crossed${levels == null ? '' : ' AND i.$severity=ANY(@levels::text[])'}$bounds$names';
     final openMatch = matching(crossedOpen, 'current_severity');
     final endedMatch = matching(crossedEnded, 'peak_severity');
     final parameters = {
@@ -299,6 +357,8 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         'untilSeconds': until.seconds,
         'untilNanos': until.nanos,
       },
+      for (final MapEntry(:key, :value) in search.names.entries)
+        key.name: value,
       ...scope.parameters,
     };
     const newest = 'i.opened_seconds DESC,i.opened_nanos DESC';
@@ -315,8 +375,10 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       .rule => 'i.rule_id',
       .owner => _ownerShown,
     };
-    // The text path finds every count and place with one statement.
-    final found = search.text == null
+    // The text path finds every count and place with one statement. It also
+    // looks up the alerts of a source once, where the counts below would do it
+    // for each incident.
+    final found = search.text == null && search.source == null
         ? null
         : await _sql.query(
             _search(
@@ -332,7 +394,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
               order: order,
               identity: identity,
             ),
-            {...parameters, 'text': search.text},
+            {...parameters, 'text': search.text ?? ''},
           );
     final counts =
         found?.first ??
@@ -492,6 +554,9 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
             if (row[7] case final bool current) '${row[6]}': current,
         },
         groupCounts: groupCounts,
+        selectedNames: search.hasNames
+            ? await _selected(search.names, scope)
+            : null,
       ),
       current,
     );
@@ -523,7 +588,7 @@ String _search({
   return '''
 WITH readable AS MATERIALIZED (
   SELECT i.id,i.rule_id,i.owner_ref,i.display_parts,i.status,i.crossed_version,
-    i.current_severity,i.peak_severity,i.opened_seconds,i.opened_nanos${identity == null ? '' : ',i.team_id'}
+    i.current_severity,i.peak_severity,i.opened_seconds,i.opened_nanos,i.team_id
   FROM incidents i CROSS JOIN $readable i.tenant=@tenant
 ), candidates AS MATERIALIZED (
   SELECT i.id,i.status,i.current_severity,i.opened_seconds,i.opened_nanos,${identity == null ? '' : '$identity AS identity,'}

@@ -16,3 +16,13 @@ fields:
   until: String?
   ### What the open matches are counted by. Null for no grouping.
   group: ConsoleIncidentGroup?
+  ### The team of a match: `mine`, `none` or `key:` and the exact team key.
+  ### Null for no restriction.
+  team: String?
+  ### Who owns a match: `free`, `me` or a person ID. Null for no restriction.
+  owner: String?
+  ### The rule that opened a match, by ID. Null for no restriction.
+  rule: String?
+  ### The source of a current or past alert of a match, by ID. Null for no
+  ### restriction.
+  source: String?

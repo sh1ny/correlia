@@ -28,6 +28,10 @@ abstract class ConsoleIncidentQuery
     this.from,
     this.until,
     this.group,
+    this.team,
+    this.owner,
+    this.rule,
+    this.source,
   });
 
   const factory ConsoleIncidentQuery({
@@ -38,6 +42,10 @@ abstract class ConsoleIncidentQuery
     String? from,
     String? until,
     _izfe5i4e.ConsoleIncidentGroup? group,
+    String? team,
+    String? owner,
+    String? rule,
+    String? source,
   }) = _ConsoleIncidentQueryImpl;
 
   factory ConsoleIncidentQuery.fromJson(
@@ -61,6 +69,10 @@ abstract class ConsoleIncidentQuery
           : _izfe5i4e.ConsoleIncidentGroup.fromJson(
               (jsonSerialization['group'] as String),
             ),
+      team: jsonSerialization['team'] as String?,
+      owner: jsonSerialization['owner'] as String?,
+      rule: jsonSerialization['rule'] as String?,
+      source: jsonSerialization['source'] as String?,
     );
   }
 
@@ -85,6 +97,20 @@ abstract class ConsoleIncidentQuery
   /// What the open matches are counted by. Null for no grouping.
   final _izfe5i4e.ConsoleIncidentGroup? group;
 
+  /// The team of a match: `mine`, `none` or `key:` and the exact team key.
+  /// Null for no restriction.
+  final String? team;
+
+  /// Who owns a match: `free`, `me` or a person ID. Null for no restriction.
+  final String? owner;
+
+  /// The rule that opened a match, by ID. Null for no restriction.
+  final String? rule;
+
+  /// The source of a current or past alert of a match, by ID. Null for no
+  /// restriction.
+  final String? source;
+
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -96,6 +122,10 @@ abstract class ConsoleIncidentQuery
     String? from,
     String? until,
     _izfe5i4e.ConsoleIncidentGroup? group,
+    String? team,
+    String? owner,
+    String? rule,
+    String? source,
   });
   @override
   bool operator ==(Object other) {
@@ -139,7 +169,27 @@ abstract class ConsoleIncidentQuery
                   other.group,
                   group,
                 ) ||
-                other.group == group);
+                other.group == group) &&
+            (identical(
+                  other.team,
+                  team,
+                ) ||
+                other.team == team) &&
+            (identical(
+                  other.owner,
+                  owner,
+                ) ||
+                other.owner == owner) &&
+            (identical(
+                  other.rule,
+                  rule,
+                ) ||
+                other.rule == rule) &&
+            (identical(
+                  other.source,
+                  source,
+                ) ||
+                other.source == source);
   }
 
   @override
@@ -153,6 +203,10 @@ abstract class ConsoleIncidentQuery
       from,
       until,
       group,
+      team,
+      owner,
+      rule,
+      source,
     );
   }
 
@@ -167,6 +221,10 @@ abstract class ConsoleIncidentQuery
       if (from != null) 'from': from,
       if (until != null) 'until': until,
       if (group != null) 'group': group?.toJson(),
+      if (team != null) 'team': team,
+      if (owner != null) 'owner': owner,
+      if (rule != null) 'rule': rule,
+      if (source != null) 'source': source,
     };
   }
 
@@ -181,6 +239,10 @@ abstract class ConsoleIncidentQuery
       if (from != null) 'from': from,
       if (until != null) 'until': until,
       if (group != null) 'group': group?.toJson(),
+      if (team != null) 'team': team,
+      if (owner != null) 'owner': owner,
+      if (rule != null) 'rule': rule,
+      if (source != null) 'source': source,
     };
   }
 
@@ -201,6 +263,10 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
     String? from,
     String? until,
     _izfe5i4e.ConsoleIncidentGroup? group,
+    String? team,
+    String? owner,
+    String? rule,
+    String? source,
   }) : super._(
          status: status,
          severity: severity,
@@ -209,6 +275,10 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
          from: from,
          until: until,
          group: group,
+         team: team,
+         owner: owner,
+         rule: rule,
+         source: source,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
@@ -223,6 +293,10 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
     Object? from = _Undefined,
     Object? until = _Undefined,
     Object? group = _Undefined,
+    Object? team = _Undefined,
+    Object? owner = _Undefined,
+    Object? rule = _Undefined,
+    Object? source = _Undefined,
   }) {
     return ConsoleIncidentQuery(
       status: status ?? this.status,
@@ -232,6 +306,10 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
       from: from is String? ? from : this.from,
       until: until is String? ? until : this.until,
       group: group is _izfe5i4e.ConsoleIncidentGroup? ? group : this.group,
+      team: team is String? ? team : this.team,
+      owner: owner is String? ? owner : this.owner,
+      rule: rule is String? ? rule : this.rule,
+      source: source is String? ? source : this.source,
     );
   }
 }

@@ -13,6 +13,7 @@
 import 'package:correlia_server/src/generated/protocol.dart' as _i4dbeo9h;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'console_incident_view.dart' as _iot3u54s;
+import 'console_name_choice.dart' as _i1l4j51g;
 
 abstract class ConsoleIncidentSnapshot
     implements _is.SerializableModel, _is.ProtocolSerialization {
@@ -29,6 +30,7 @@ abstract class ConsoleIncidentSnapshot
     required this.accessStamp,
     this.summaryMatches,
     this.groupCounts,
+    this.selectedNames,
   });
 
   factory ConsoleIncidentSnapshot({
@@ -44,6 +46,7 @@ abstract class ConsoleIncidentSnapshot
     required String accessStamp,
     Map<String, bool>? summaryMatches,
     Map<String, int>? groupCounts,
+    List<_i1l4j51g.ConsoleNameChoice>? selectedNames,
   }) = _ConsoleIncidentSnapshotImpl;
 
   factory ConsoleIncidentSnapshot.fromJson(
@@ -72,6 +75,11 @@ abstract class ConsoleIncidentSnapshot
           ? null
           : _i4dbeo9h.Protocol().deserialize<Map<String, int>>(
               jsonSerialization['groupCounts'],
+            ),
+      selectedNames: jsonSerialization['selectedNames'] == null
+          ? null
+          : _i4dbeo9h.Protocol().deserialize<List<_i1l4j51g.ConsoleNameChoice>>(
+              jsonSerialization['selectedNames'],
             ),
     );
   }
@@ -107,6 +115,11 @@ abstract class ConsoleIncidentSnapshot
   /// incident number. Null without grouping and from an older server.
   Map<String, int>? groupCounts;
 
+  /// The current names of the chosen team, owner, rule and source, as far as
+  /// the caller may read them. Empty for `mine`, `none`, `free` and `me` alone.
+  /// Null without these restrictions and from an older server.
+  List<_i1l4j51g.ConsoleNameChoice>? selectedNames;
+
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -123,6 +136,8 @@ abstract class ConsoleIncidentSnapshot
     String? accessStamp,
     Map<String, bool>? summaryMatches = const _is.$UndefinedMap<String, bool>(),
     Map<String, int>? groupCounts = const _is.$UndefinedMap<String, int>(),
+    List<_i1l4j51g.ConsoleNameChoice>? selectedNames =
+        const _is.$UndefinedList<_i1l4j51g.ConsoleNameChoice>(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -140,6 +155,8 @@ abstract class ConsoleIncidentSnapshot
       'accessStamp': accessStamp,
       if (summaryMatches != null) 'summaryMatches': summaryMatches?.toJson(),
       if (groupCounts != null) 'groupCounts': groupCounts?.toJson(),
+      if (selectedNames != null)
+        'selectedNames': selectedNames?.toJson(valueToJson: (v) => v.toJson()),
     };
   }
 
@@ -159,6 +176,10 @@ abstract class ConsoleIncidentSnapshot
       'accessStamp': accessStamp,
       if (summaryMatches != null) 'summaryMatches': summaryMatches?.toJson(),
       if (groupCounts != null) 'groupCounts': groupCounts?.toJson(),
+      if (selectedNames != null)
+        'selectedNames': selectedNames?.toJson(
+          valueToJson: (v) => v.toJsonForProtocol(),
+        ),
     };
   }
 
@@ -184,6 +205,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     required String accessStamp,
     Map<String, bool>? summaryMatches,
     Map<String, int>? groupCounts,
+    List<_i1l4j51g.ConsoleNameChoice>? selectedNames,
   }) : super._(
          rows: rows,
          openTotal: openTotal,
@@ -197,6 +219,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
          accessStamp: accessStamp,
          summaryMatches: summaryMatches,
          groupCounts: groupCounts,
+         selectedNames: selectedNames,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
@@ -216,6 +239,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     String? accessStamp,
     Map<String, bool>? summaryMatches = const _is.$UndefinedMap<String, bool>(),
     Map<String, int>? groupCounts = const _is.$UndefinedMap<String, int>(),
+    List<_i1l4j51g.ConsoleNameChoice>? selectedNames =
+        const _is.$UndefinedList<_i1l4j51g.ConsoleNameChoice>(),
   }) {
     return ConsoleIncidentSnapshot(
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
@@ -250,6 +275,9 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
               ),
             )
           : groupCounts,
+      selectedNames: selectedNames is _is.UndefinedSentinel
+          ? this.selectedNames?.map((e0) => e0.copyWith()).toList()
+          : selectedNames,
     );
   }
 }

@@ -311,8 +311,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<Map<String, bool>?>,
           _isc.getType<Map<String, int>>,
           _isc.getType<Map<String, int>?>,
-          _isc.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _isc.getType<List<_i1l4j51g.ConsoleNameChoice>>,
+          _isc.getType<List<_i1l4j51g.ConsoleNameChoice>?>,
+          _isc.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _isc.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _isc.getType<List<_i0ehnxud.ConditionTrace>>,
           _isc.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
@@ -1034,15 +1035,23 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
-    if (t == List<_il98gud7.ConsoleIncidentPart>) {
-      return (data as List)
-              .map((e) => deserialize<_il98gud7.ConsoleIncidentPart>(e))
-              .toList()
-          as T;
-    }
     if (t == List<_i1l4j51g.ConsoleNameChoice>) {
       return (data as List)
               .map((e) => deserialize<_i1l4j51g.ConsoleNameChoice>(e))
+              .toList()
+          as T;
+    }
+    if (t == _isc.getType<List<_i1l4j51g.ConsoleNameChoice>?>()) {
+      return (data != null
+              ? (data as List)
+                    .map((e) => deserialize<_i1l4j51g.ConsoleNameChoice>(e))
+                    .toList()
+              : null)
+          as T;
+    }
+    if (t == List<_il98gud7.ConsoleIncidentPart>) {
+      return (data as List)
+              .map((e) => deserialize<_il98gud7.ConsoleIncidentPart>(e))
               .toList()
           as T;
     }
