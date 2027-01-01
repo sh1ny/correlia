@@ -276,8 +276,10 @@ team check as people.
   - load and soak qualification: the 10,000 alerts in 60 seconds target with p95 under 5 seconds (COR-6);
   - security: a security review, a dependency audit, least-privilege database roles, TLS on every
     connection (including the database and NATS), CSP for the console, rate limits on every sign-in and
-    API key path, API key rotation; a fair share per person for all incident reads (snapshot, feed and
-    members), so that one signed-in person cannot hold both read slots, with its own plan and load test
+    API key path, API key rotation; a fair share per person for all incident reads (snapshot, feed,
+    members and the name menus), so that one signed-in person cannot hold both read slots, with its own
+    plan and load test that measures the menus again, because in the 2027-01-01 test only 10 of 45 menu
+    requests (`incidentConsole.choices`) without text and 6 of 45 with `db` returned names
     (the owner chose "In the security step before 1.0" on 2026-12-31, after the
     [finding on pull request 206](https://github.com/sh1ny/correlia/pull/206#discussion_r5111612890));
   - docs: operator guide, integration guides, plugin author guide, API reference, upgrade notes and

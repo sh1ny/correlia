@@ -4,6 +4,7 @@ import 'dart:ui' show SemanticsHitTestBehavior, SemanticsRole;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
@@ -559,14 +560,15 @@ final class IncidentControlsState extends State<IncidentControls> {
           : null,
     );
 
-    /// The four names, where [line] leaves them room beside [taken].
-    List<Widget> nameMenus(BoxConstraints line, double taken) {
+    /// The four names with a [gap] between them, where [line] leaves them room
+    /// beside [taken].
+    List<Widget> nameMenus(BoxConstraints line, double taken, double gap) {
       final widths = [
         for (final name in names.values) _buttonWidth(context, name),
       ];
       final widest = _commonWidth(
         widths,
-        line.maxWidth - taken - (widths.length - 1) * 8 * scale,
+        line.maxWidth - taken - (widths.length - 1) * gap,
       );
       return [
         for (final kind in names.keys)
@@ -886,7 +888,8 @@ final class IncidentControlsState extends State<IncidentControls> {
                                 children: [
                                   statusMenu,
                                   severityMenu,
-                                  if (wide) ...nameMenus(line, besideNames),
+                                  if (wide)
+                                    ...nameMenus(line, besideNames, 8 * scale),
                                   if (clears) clearButton,
                                 ],
                               ),
@@ -903,8 +906,8 @@ final class IncidentControlsState extends State<IncidentControls> {
                         height: height,
                         child: LayoutBuilder(
                           builder: (context, line) => Row(
-                            spacing: 8 * scale,
-                            children: nameMenus(line, 0),
+                            spacing: 8,
+                            children: nameMenus(line, 0, 8),
                           ),
                         ),
                       ),
@@ -1237,6 +1240,11 @@ MenuStyle _menuStyle(
   visualDensity: VisualDensity.standard,
 );
 
+/// Whether the window leaves so little room that controls give up insets.
+bool _tight(BuildContext context) =>
+    MediaQuery.sizeOf(context).width <=
+    _stackedWidth * MediaQuery.textScalerOf(context).scale(15) / 15;
+
 /// One line in a menu that applies what it says.
 final class _Option extends StatelessWidget {
   const _Option({
@@ -1248,10 +1256,14 @@ final class _Option extends StatelessWidget {
     this.focus,
     this.autofocus = false,
     this.end,
+    this.named = false,
   });
   final Widget text;
   final Widget? end;
   final bool selected, autofocus;
+
+  /// Whether [text] can be a long name, which needs room in a narrow window.
+  final bool named;
   final double height;
   final FocusNode? focus;
   final VoidCallback onPressed;
@@ -1260,52 +1272,84 @@ final class _Option extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final tight = named && _tight(context);
+    final mark = (tight ? 10 : 16) * scale;
+    // A new button does not notice that its node already has the focus.
+    bool focused(Set<WidgetState> states) =>
+        focus?.hasFocus ?? states.contains(WidgetState.focused);
     return MergeSemantics(
       child: Semantics(
         role: SemanticsRole.menuItemRadio,
         inMutuallyExclusiveGroup: true,
         checked: selected,
-        child: MenuItemButton(
-          focusNode: focus,
-          autofocus: autofocus,
-          requestFocusOnHover: false,
-          onPressed: onPressed,
-          style: ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(0, height)),
-            padding: WidgetStatePropertyAll(
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 6) * scale,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([focus]),
+          builder: (context, _) => MenuItemButton(
+            focusNode: focus,
+            autofocus: autofocus,
+            requestFocusOnHover: false,
+            onPressed: onPressed,
+            style: ButtonStyle(
+              minimumSize: WidgetStatePropertyAll(Size(0, height)),
+              padding: WidgetStatePropertyAll(
+                named
+                    ? EdgeInsets.fromLTRB(
+                        (tight ? 4 : 10) * scale,
+                        math.max(6, (height - 20 * scale) / 2),
+                        (tight ? 4 : 6) * scale,
+                        math.max(6, (height - 20 * scale) / 2),
+                      )
+                    : const EdgeInsets.symmetric(horizontal: 10, vertical: 6) *
+                          scale,
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+              ),
+              visualDensity: VisualDensity.standard,
+              foregroundColor: WidgetStatePropertyAll(colors.ink),
+              textStyle: WidgetStatePropertyAll(
+                Theme.of(context).textTheme.bodyMedium,
+              ),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (states) =>
+                    focused(states) || states.contains(WidgetState.hovered)
+                    ? colors.hover
+                    : Colors.transparent,
+              ),
+              side: WidgetStateProperty.resolveWith(
+                (states) => consoleFocusRing(
+                  colors.link,
+                ).resolve({if (focused(states)) WidgetState.focused}),
+              ),
             ),
-            shape: WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-            ),
-            visualDensity: VisualDensity.standard,
-            foregroundColor: WidgetStatePropertyAll(colors.ink),
-            textStyle: WidgetStatePropertyAll(
-              Theme.of(context).textTheme.bodyMedium,
-            ),
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  states.contains(WidgetState.focused) ||
-                      states.contains(WidgetState.hovered)
-                  ? colors.hover
-                  : Colors.transparent,
-            ),
-            side: consoleFocusRing(colors.link),
-          ),
-          child: Row(
-            children: [
-              selected
-                  ? ConsoleGlyph(ConsoleSymbol.cleared, color: colors.ink)
-                  : SizedBox(width: 16 * scale),
-              SizedBox(width: 8 * scale),
-              Expanded(child: text),
-              if (end case final end?)
-                Padding(
-                  padding: EdgeInsets.only(left: 16 * scale),
-                  child: end,
+            child: Row(
+              crossAxisAlignment: named
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: mark,
+                  height: 16 * scale,
+                  margin: EdgeInsets.only(top: named ? 2 * scale : 0),
+                  child: selected
+                      ? FittedBox(
+                          child: ConsoleGlyph(
+                            ConsoleSymbol.cleared,
+                            color: colors.ink,
+                          ),
+                        )
+                      : null,
                 ),
-            ],
+                SizedBox(width: (tight ? 4 : 8) * scale),
+                Expanded(child: text),
+                if (end case final end?)
+                  Padding(
+                    padding: EdgeInsets.only(left: 16 * scale),
+                    child: end,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1376,14 +1420,20 @@ final class _NameMenuState extends State<_NameMenu> {
       2;
 
   @override
-  Widget build(BuildContext context) => widget.folded
-      ? LayoutBuilder(
-          builder: (context, constraints) =>
-              _anchor(context, constraints.maxWidth + 2),
-        )
-      : _anchor(context, _width(context));
+  Widget build(BuildContext context) {
+    if (!widget.folded) return _anchor(_width(context), atEnd: _atEnd);
+    final least = _tight(context)
+        ? 0.0
+        : 248 * MediaQuery.textScalerOf(context).scale(15) / 15;
+    return LayoutBuilder(
+      builder: (context, line) => _anchor(
+        math.max(least, line.maxWidth) + 2,
+        atEnd: line.maxWidth < least,
+      ),
+    );
+  }
 
-  Widget _anchor(BuildContext context, double width) {
+  Widget _anchor(double width, {required bool atEnd}) {
     final words = AppLocalizations.of(context);
     final name = words.nameChoice(widget.kind.name);
     final spoken = _spoken(words, widget.shown);
@@ -1393,10 +1443,10 @@ final class _NameMenuState extends State<_NameMenu> {
       childFocusNode: widget.menu.trigger,
       crossAxisUnconstrained: false,
       clipBehavior: Clip.none,
-      alignmentOffset: Offset(_atEnd ? 1 - width : -1, 3),
+      alignmentOffset: Offset(atEnd ? 1 - width : -1, 3),
       style: _menuStyle(
         ConsoleColors.of(context),
-        atEnd: _atEnd,
+        atEnd: atEnd,
         least: width,
         most: width,
       ),
@@ -1446,12 +1496,14 @@ final class _NamePickerState extends State<_NamePicker> {
   final _field = FocusNode();
   final _again = FocusNode();
 
-  /// The focus of each choice, by its value or an empty text for any.
-  final _options = <String, FocusNode>{};
+  /// The focus of each choice by its value.
+  final _options = <String?, FocusNode>{};
 
-  /// The values in the order they stand in, and the first that matches.
-  final _order = <String>[];
-  String? _match;
+  /// The focus of the choices in the order they stand in.
+  final _order = <FocusNode>[];
+
+  /// The focus of the first name that matches.
+  FocusNode? _match;
 
   final _head = GlobalKey();
   final _below = GlobalKey();
@@ -1465,13 +1517,22 @@ final class _NamePickerState extends State<_NamePicker> {
     names: double.infinity,
     above: null,
   );
+
+  /// Whether the focus is set. A browser would otherwise focus the field of a
+  /// dialog that appears, and a phone would show its keyboard over the names.
   var _opened = false;
+
+  /// Whether the menu stays above its button while names come and go.
+  var _above = false;
+
+  /// Whether the chosen name has to come into view among new names.
+  var _arrived = false;
 
   _NameMenu get _menu => widget.menu;
   Iterable<FocusNode> get _stops => [
     _field,
     _again,
-    for (final value in _order) _options[value]!,
+    ..._order,
   ];
 
   @override
@@ -1494,7 +1555,7 @@ final class _NamePickerState extends State<_NamePicker> {
 
   void _changed() {
     final held = _stops.any((node) => node.hasFocus);
-    setState(() {});
+    setState(() => _arrived = true);
     if (!held) return;
     // An answer can take away what had the focus.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1502,7 +1563,7 @@ final class _NamePickerState extends State<_NamePicker> {
     });
   }
 
-  FocusNode get _choice => _options[_menu.value ?? ''] ?? _options['']!;
+  FocusNode get _choice => _options[_menu.value]!;
 
   /// On a phone the keyboard would cover the names, so the choice has focus.
   void _start() =>
@@ -1540,13 +1601,14 @@ final class _NamePickerState extends State<_NamePicker> {
     final button = _menu.menu.trigger.rect;
     final names = tall(_list);
     final rest = tall(_below) - tall(_view);
-    final frame = tall(_head) + 10;
+    final frame = tall(_head) + 8;
     final over = button.top - 12;
     final under = page - button.bottom - 12;
     final most = 440 * scale;
     final up =
         over > under &&
-        (_size.above != null || math.min(frame + rest + names, most) > under);
+        (_above || math.min(frame + rest + names, most) > under);
+    _above = up && _lookup.status != .loading;
     final room = (up ? over : under).clamp(math.min(120.0, most), most) - frame;
     final list = room - rest;
     final fits = rest + names <= room;
@@ -1554,12 +1616,32 @@ final class _NamePickerState extends State<_NamePicker> {
     final size = (
       room: room,
       names: fits || low ? double.infinity : list,
-      above: up ? math.min(room, math.max(0.0, under + 9 - frame)) : null,
+      above: up ? math.min(room, math.max(0.0, under + 8 - frame)) : null,
     );
-    if (size != _size) setState(() => _size = size);
-    if (_opened) return;
-    _opened = true;
-    _start();
+    if (!_opened) {
+      setState(() => _opened = true);
+      _start();
+    }
+    if (size != _size) return setState(() => _size = size);
+    if (!_arrived) return;
+    _arrived = false;
+    final node = _order.firstWhere(
+      (node) => node.hasFocus,
+      orElse: () => _choice,
+    );
+    if (_text.text.isEmpty && (node.hasFocus || size.names.isFinite)) {
+      _reveal(node.context!, 40 * scale);
+    }
+  }
+
+  /// Scrolls until what [context] builds is [below] the top of the names.
+  void _reveal(BuildContext context, double below) {
+    final shown = context.findRenderObject()!;
+    final position = Scrollable.of(context).position;
+    final top = RenderAbstractViewport.of(shown).getOffsetToReveal(shown, 0);
+    position.jumpTo(
+      (top.offset - below).clamp(0.0, position.maxScrollExtent).toDouble(),
+    );
   }
 
   /// Moves between the field, Try again and the choices. The menu itself
@@ -1574,8 +1656,11 @@ final class _NamePickerState extends State<_NamePicker> {
     }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final first = _lookup.status == .offline ? null : _field;
-    final again = _again.context == null ? null : _again;
-    final at = _order.indexWhere((value) => _options[value]!.hasFocus);
+    final again = switch (_lookup.status) {
+      .busy || .failed => _again,
+      _ => null,
+    };
+    final at = _order.indexWhere((node) => node.hasFocus);
     if (key == LogicalKeyboardKey.tab) {
       final back = HardwareKeyboard.instance.isShiftPressed;
       final next = switch ((back, inField, at < 0)) {
@@ -1597,7 +1682,7 @@ final class _NamePickerState extends State<_NamePicker> {
     }
     if (inField) {
       if (key != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
-      _go(_options[_match ?? '']!);
+      _go(_match ?? _order.first);
       return KeyEventResult.handled;
     }
     final last = _order.length - 1;
@@ -1609,14 +1694,14 @@ final class _NamePickerState extends State<_NamePicker> {
       _ => null,
     };
     if (to == null) return KeyEventResult.ignored;
-    final next = to < 0 ? first : _options[_order[to]]!;
+    final next = to < 0 ? first : _order[to];
     if (next != null) _go(next);
     return KeyEventResult.handled;
   }
 
   void _submitted() {
-    final first = _text.text.isEmpty ? '' : _match;
-    first == null ? _field.requestFocus() : _go(_options[first]!);
+    final first = _text.text.isEmpty ? _order.first : _match;
+    first == null ? _field.requestFocus() : _go(first);
   }
 
   @override
@@ -1628,6 +1713,7 @@ final class _NamePickerState extends State<_NamePicker> {
     final colors = ConsoleColors.of(context);
     final small = Theme.of(context).textTheme.bodySmall!;
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final tight = _tight(context);
     final _NameMenu(:kind, :value, :folded, :entry) = _menu;
     final status = _lookup.status;
     final names = _lookup.names;
@@ -1653,12 +1739,16 @@ final class _NamePickerState extends State<_NamePicker> {
     final fixed = _fixedNames(words, kind);
     _order.clear();
     Widget option(String? value, _Name name, [ConsoleNameChoice? choice]) {
-      _order.add(value ?? '');
+      final focus = _options.putIfAbsent(value, FocusNode.new);
+      _order.add(focus);
       return _Option(
+        // A choice that moves among the names gets a new element there. Firefox
+        // and WebKit would drop the focus of a moved one without a word.
         key: ValueKey(value),
-        focus: _options.putIfAbsent(value ?? '', FocusNode.new),
+        named: true,
+        focus: focus,
         selected: value == _menu.value,
-        height: folded ? 44 * math.max(1, 26 * scale / 44) : _menu.height,
+        height: entry,
         text: Text.rich(
           TextSpan(
             text: name.text,
@@ -1687,14 +1777,12 @@ final class _NamePickerState extends State<_NamePicker> {
           !names.any((name) => nameValue(kind, name.id) == value))
         option(value, _menu.shown),
     ];
-    _match = typed.isEmpty || names.isEmpty
-        ? null
-        : nameValue(kind, names.first.id);
     final line = BoxDecoration(
       border: Border(top: BorderSide(color: colors.line)),
     );
-    final inset = const EdgeInsets.fromLTRB(10, 8, 10, 6) * scale;
-    return Semantics(
+    final side = tight ? 4.0 : 10.0;
+    final inset = EdgeInsets.fromLTRB(side, 8, side, 6) * scale;
+    final dialog = Semantics(
       role: SemanticsRole.dialog,
       scopesRoute: true,
       namesRoute: true,
@@ -1739,7 +1827,11 @@ final class _NamePickerState extends State<_NamePicker> {
                                 ].join(' '),
                                 height: entry,
                                 padding: EdgeInsets.only(
-                                  left: scale > 1 ? 26 * scale : 34,
+                                  left: tight
+                                      ? 6 * scale
+                                      : scale > 1
+                                      ? 26 * scale
+                                      : 34,
                                   right: 11,
                                 ),
                                 placeholder: words.nameHint(kind.name),
@@ -1748,15 +1840,16 @@ final class _NamePickerState extends State<_NamePicker> {
                                 onChanged: () => _lookup.type(_text.text),
                                 onSubmitted: _submitted,
                               ),
-                              Positioned(
-                                left: scale > 1 ? 6 * scale : 10,
-                                child: IgnorePointer(
-                                  child: ConsoleGlyph(
-                                    ConsoleSymbol.search,
-                                    color: colors.muted,
+                              if (!tight)
+                                Positioned(
+                                  left: scale > 1 ? 6 * scale : 10,
+                                  child: IgnorePointer(
+                                    child: ConsoleGlyph(
+                                      ConsoleSymbol.search,
+                                      color: colors.muted,
+                                    ),
                                   ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
@@ -1909,6 +2002,10 @@ final class _NamePickerState extends State<_NamePicker> {
         ),
       ),
     );
+    _match = typed.isEmpty || names.isEmpty
+        ? null
+        : _options[nameValue(kind, names.first.id)];
+    return ExcludeSemantics(excluding: !_opened, child: dialog);
   }
 }
 
@@ -1961,7 +2058,7 @@ final class _ChoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-    final tight = MediaQuery.sizeOf(context).width <= _stackedWidth * scale;
+    final tight = _tight(context);
     return _Spoken(
       open: open,
       label: AppLocalizations.of(context).choice(name, spoken ?? shown),
@@ -1975,7 +2072,8 @@ final class _ChoiceButton extends StatelessWidget {
           height: height,
           padding:
               EdgeInsets.only(left: tight ? 9 : 14, right: tight ? 7 : 11) *
-              scale,
+                  scale +
+              EdgeInsets.symmetric(vertical: folded ? 6 : 0),
         ),
         child: ExcludeSemantics(
           child: Row(

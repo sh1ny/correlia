@@ -405,6 +405,12 @@ can filter incidents by:
 - A prefix can have up to 254 characters and no control characters. A wrong one gives HTTP 400 and the code
   `invalid_choices`, without the text. The call uses one of the two read places of the process, so it can also
   answer `console_read_busy` or `console_read_failed`.
+- The console does not repeat a busy call by itself. The menu offers **Try again**. This happens often when many
+  people read at once. In a test with 30 open lists and a change every second, 10 of 45 calls returned names,
+  and 6 of 45 while five of the lists also searched for a text.
+- Sources cost the most, because the server looks at every alert of the readable incidents. With 25,000 incidents
+  and a million alert links, one call took about 0.2 to 0.3 seconds, and a list filtered by a source with most
+  of the alerts took about 0.1 seconds longer for an admin. That is not a promise.
 
 ### Incident list query
 

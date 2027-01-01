@@ -5167,6 +5167,79 @@ void main() {
     });
   }
 
+  testWidgets('NF16 A menu takes the side and the height it needs', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = named({});
+    final heights = <bool, Set<double>>{true: {}, false: {}};
+    for (var height = 700.0; height < 900; height += 5) {
+      final answer = Completer<ConsoleNameResult>();
+      api.names = (_, _) => answer.future;
+      await open(tester, '/incidents', width: 390, height: height);
+      await tester.tap(choice('Filters'));
+      await tester.pumpAndSettle();
+      final button = tester.getRect(menuOf('Source'));
+      await tester.tap(menuOf('Source'));
+      await tester.pump();
+      // No frame may show a field with the focus: a phone opens its keyboard.
+      expect(hasFocus(typing), isFalse);
+      await tester.pumpAndSettle();
+      answer.complete(nameResult(.source, {alexId: 'monitor-east'}));
+      await tester.pumpAndSettle();
+      expect(hasFocus(item('Any source')), isTrue);
+      final box = tester.getRect(dialog);
+      final above = box.bottom < button.top;
+      heights[above]!.add(box.height);
+      if (!above) expect(box.top, greaterThan(button.bottom));
+      // The ring is outside the 8 px, as on the other menus.
+      if (!above) expect(box.bottom + 4, lessThanOrEqualTo(height - 8));
+    }
+    // No side leaves an empty strip under the same content.
+    expect(heights[false], hasLength(1));
+    for (final height in heights[true]!) {
+      expect(height - heights[false]!.single, inInclusiveRange(0, 10));
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('NF16 A chosen name keeps its focus among the names', (
+    tester,
+  ) async {
+    FocusManager.instance.highlightStrategy = .alwaysTraditional;
+    addTearDown(() => FocusManager.instance.highlightStrategy = .automatic);
+    final answer = Completer<ConsoleNameResult>();
+    final names = nameResult(.source, {alexId: 'monitor-east'});
+    api
+      ..initial = named({
+        .source: {alexId: 'monitor-east'},
+      })
+      ..names = (_, _) => answer.future;
+    await open(tester, '/incidents?source=$alexId', width: 390);
+    await tester.tap(choice('Filters, 1 set'));
+    await tester.pumpAndSettle();
+    await tester.tap(menuOf('Source', 'monitor-east'));
+    await tester.pumpAndSettle();
+    final chosen = item('monitor-east');
+    final before = tester.element(chosen);
+    answer.complete(names);
+    await tester.pumpAndSettle();
+    // Firefox and WebKit drop the focus of an element that moves.
+    expect(tester.element(chosen), isNot(before));
+    expect(hasFocus(chosen), isTrue);
+    final shape = tester
+        .widget<Material>(
+          find.descendant(of: chosen, matching: find.byType(Material)),
+        )
+        .shape;
+    expect((shape! as OutlinedBorder).side.width, 2, reason: 'its ring shows');
+
+    // Also when the answer comes before the menu has its first focus.
+    await press(tester, LogicalKeyboardKey.escape);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(hasFocus(chosen), isTrue);
+  });
+
   testWidgets('NF16 Read and operate every state', (tester) async {
     final semantics = tester.ensureSemantics();
     api
@@ -5332,6 +5405,9 @@ void main() {
       await press(tester, LogicalKeyboardKey.enter);
       expect(hasFocus(typing), isTrue);
       expect(item('Network\u00a0\u00a0net'), findsOneWidget);
+      // The button is gone, so Tab goes on to the choice.
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(item('Team not available')), isTrue);
       await press(tester, LogicalKeyboardKey.escape);
     }
     await tester.tap(menuOf('Team'));

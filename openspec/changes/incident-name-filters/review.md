@@ -43,7 +43,19 @@ After group 3 the projected size passed the plan. On 2027-01-01 the owner answer
 
 > Correlia name filters: may the build go up to 4,500 lines instead of 4,000? -> Yes, up to 4,500
 
-The build now stops before 4,500 hand-written lines. `design.md` and `tasks.md` still name 4,000.
+After group 4 and the picture comparison the owner answered two more questions on item 757 on 2027-01-01:
+
+> may the three small differences from the drawing stay? -> Accept all three
+
+> how far may the build grow? It is at 4,510 lines and expects about 4,750. -> Up to 5,000
+
+`evidence/visual-review.md` describes the three differences. The build now stops before 5,000 hand-written lines. `design.md` and `tasks.md` still name 4,000.
+
+After the load test the owner answered one more question on item 757 on 2027-01-01:
+
+> Correlia name filters: under very heavy load a name menu often says "busy" and you press Try again. Is that fine for now? -> Yes, and improve it before 1.0
+
+The busy answer with Try again stays as built. The improvement belongs to the fair share per person in `openspec/roadmap.md`. `evidence/measurements.md` has the numbers.
 
 ## Findings
 
