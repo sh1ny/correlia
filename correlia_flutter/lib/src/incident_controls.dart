@@ -1637,8 +1637,15 @@ final class _NamePickerState extends State<_NamePicker> {
   /// Scrolls until what [context] builds is [below] the top of the names.
   void _reveal(BuildContext context, double below) {
     final shown = context.findRenderObject()!;
-    final position = Scrollable.of(context).position;
-    final top = RenderAbstractViewport.of(shown).getOffsetToReveal(shown, 0);
+    final names = Scrollable.of(context);
+    final inner = RenderAbstractViewport.of(shown);
+    // In a low menu all below the field scrolls, not the names by themselves.
+    final all = _size.names.isInfinite
+        ? Scrollable.maybeOf(names.context)
+        : null;
+    final position = (all ?? names).position;
+    final top = (all == null ? inner : RenderAbstractViewport.of(inner.parent))
+        .getOffsetToReveal(shown, 0);
     position.jumpTo(
       (top.offset - below).clamp(0.0, position.maxScrollExtent).toDouble(),
     );
@@ -1855,20 +1862,6 @@ final class _NamePickerState extends State<_NamePicker> {
                         ),
                       ),
                     ),
-                    if (wrong != null)
-                      Padding(
-                        padding:
-                            const EdgeInsets.fromLTRB(10, 0, 10, 6) * scale,
-                        child: ExcludeSemantics(
-                          child: Text(
-                            wrong,
-                            style: small.copyWith(
-                              color: colors.severity('critical'),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ],
@@ -1884,6 +1877,20 @@ final class _NamePickerState extends State<_NamePicker> {
                   key: _below,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (wrong != null)
+                      Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(10, 0, 10, 6) * scale,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            wrong,
+                            style: small.copyWith(
+                              color: colors.severity('critical'),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
                     _Keys(
                       onKey: _key,
                       child: Semantics(

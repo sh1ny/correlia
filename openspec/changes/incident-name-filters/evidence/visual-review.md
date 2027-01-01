@@ -7,9 +7,9 @@ I compared the built console with the approved drawing on 2027-01-01, in headles
 | Path | SHA-256 |
 |---|---|
 | Drawing, `/mnt/f/Dev/study/correlia-name-filters/shots.sha256` | `021c00218b21751b67e84bd0a640ffc48f3b6886cea35c92af6bf392e9c68cc4` |
-| Pairs, `/mnt/f/Dev/study/correlia-name-filters-build/pictures.sha256` | `c4e02db5dda5ea149fdf2c0001bf41c87e9da2b5710e5cdf318436cf1ba956c8` |
-| Overview, `/mnt/f/Dev/study/correlia-name-filters-build/overview.png` | `57a162b89d669f0334ed02d83613008f1aca91bdae75ad1deda8e075356f157a` |
-| List of differences, `/mnt/f/Dev/study/correlia-name-filters-build/differences.md` | `591e62c284566a3c4f5c40f8be8cad56cce66943659f6201f73e58543804c08d` |
+| Pairs, `/mnt/f/Dev/study/correlia-name-filters-build/pictures.sha256` | `d6585c8cb34d38bf2e51dd27b2a7f3eb89c5b498be8cf8de83fd75d2fdb9a07b` |
+| Overview, `/mnt/f/Dev/study/correlia-name-filters-build/overview.png` | `79ee8ac5b2379722ff1a95d1f5b7ca3bfa9c5c2583433716bec2fb474009bc6b` |
+| List of differences, `/mnt/f/Dev/study/correlia-name-filters-build/differences.md` | `a0eaa8029a6dbc028e444602d39761d8277684fc416de5b0586871674ae2d0ec` |
 
 All 157 pictures of the drawing match their hashes, and so do the seven files that `design.md` pins. No drawing changed.
 
@@ -71,6 +71,13 @@ The text field stays in place. Only the names scroll while at least two lines of
 3. At 200% text in a window of 390 x 664, the two notes stay in view and only the names scroll. In the drawing the notes scroll too.
 
 The owner was asked on 2027-01-01: "may the three small differences from the drawing stay?" The answer was: "Accept all three". It covers these three only.
+
+Two texts that were in the console before this change also differ from the drawing:
+
+4. In a search field that is too narrow for its hint, as at 680 px, the console shows "Search incidents". The drawing cuts the longer hint.
+5. An incident with one alert says "grouped this alert by". The drawing uses the sentence for several alerts.
+
+The owner was asked on 2027-01-01: "may these two older texts stay as they are in the console today?" The answer was: "Keep both".
 
 The message for a text without a match is `Nothing starts with "zz".` in all four menus. The owner chose it on 2027-01-01 over the text in the pictures.
 

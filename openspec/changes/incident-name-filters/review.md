@@ -57,6 +57,12 @@ After the load test the owner answered one more question on item 757 on 2027-01-
 
 The busy answer with Try again stays as built. The improvement belongs to the fair share per person in `openspec/roadmap.md`. `evidence/measurements.md` has the numbers.
 
+The code review then found two older console texts that differ from the pictures. The owner answered on item 757 on 2027-01-01:
+
+> Correlia: may these two older texts stay as they are in the console today? -> Keep both
+
+They are the hint "Search incidents" in a narrow search field and the sentence for an incident with one alert. `evidence/visual-review.md` describes them.
+
 ## Findings
 
 ### Critical (blocking)

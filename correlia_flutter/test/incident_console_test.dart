@@ -5203,6 +5203,50 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('NF16 A low menu keeps the choice and a long message in reach', (
+    tester,
+  ) async {
+    final answer = Completer<ConsoleNameResult>();
+    final rules = {for (var n = 10; n < 60; n++) 'rule-$n': 'rule-$n'};
+    api
+      ..initial = named({
+        .rule: {'rule-55': 'rule-55'},
+      })
+      ..names = (_, _) => answer.future;
+    Future<void> show(double width, double height, double scale) async {
+      const address = '/incidents?rule=rule-55';
+      await open(tester, address, width: width, height: height, scale: scale);
+      await tester.tap(choice('Filters, 1 set'));
+      await tester.pumpAndSettle();
+      final button = menuOf('Rule', 'rule-55');
+      await Scrollable.ensureVisible(tester.element(button), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    void inView(Finder finder) {
+      final shown = tester.getRect(finder);
+      expect(shown.top, greaterThan(tester.getRect(typing).bottom));
+      expect(shown.top, lessThan(tester.getRect(dialog).bottom - 20));
+    }
+
+    // Everything below the field scrolls here, not only the names.
+    await show(390, 420, 1);
+    answer.complete(nameResult(.rule, rules));
+    await tester.pumpAndSettle();
+    expect(hasFocus(item('rule-55')), isTrue);
+    inView(item('rule-55'));
+
+    await show(320, 420, 2);
+    await tester.enterText(typing, 'x' * 255);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(item('Any rule'));
+    await tester.pumpAndSettle();
+    inView(item('Any rule'));
+  });
+
   testWidgets('NF16 A chosen name keeps its focus among the names', (
     tester,
   ) async {
