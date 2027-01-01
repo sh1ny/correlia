@@ -6928,6 +6928,14 @@ void main() {
     await tapOn(tester, saveAs());
     await tester.enterText(typing, 'Disk');
 
+    Future<void> list(List<ConsoleSavedView>? views) async {
+      api.initial = keeping(views);
+      api.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.fireLatest();
+      await tester.pumpAndSettle();
+    }
+
     // Another device took every place, and the list does not show them yet.
     final late = Completer<ConsoleIncidentFeed>();
     api
@@ -6944,16 +6952,30 @@ void main() {
     await tapOn(tester, item('View d'));
 
     // An older server answers. No private name stays.
-    api.initial = keeping(null);
-    api.streams.last.add(FeedWakeUp());
-    await tester.pump();
-    timers.fireLatest();
-    await tester.pumpAndSettle();
+    await list(null);
     expect(dialog, findsNothing);
     expect(find.textContaining('View d'), findsNothing);
     expect(hasFocus(viewButton()), isTrue);
     await tapOn(tester, viewButton());
     expect(offered(tester), hasLength(3));
+    await press(tester, LogicalKeyboardKey.escape);
+
+    // The answer to a form that such a list closed moves no focus.
+    await list([]);
+    final saved = Completer<void>();
+    api.onViewChange = () => saved.future;
+    await tapOn(tester, saveAs());
+    await tester.enterText(typing, 'Disk');
+    await tapOn(tester, boxButton('Save view'));
+    // Past the button for saving, which stands beside the view button.
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.tab);
+    final search = field('Search incidents');
+    expect(hasFocus(search), isTrue);
+    await list(null);
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(hasFocus(search), isTrue);
     semantics.dispose();
   });
 

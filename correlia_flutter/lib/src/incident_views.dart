@@ -265,7 +265,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
     _first.requestFocus();
     final visit = widget.visit;
     final answer = await _feed.saveView(name);
-    if (!mounted || !identical(visit, widget.visit)) return;
+    if (!mounted || !identical(visit, widget.visit) || _step != .save) return;
     switch (answer) {
       case .done:
         _close(forget: true);
@@ -296,7 +296,7 @@ final class _IncidentViewsState extends State<IncidentViews> {
     final ConsoleSavedView(:id, :name) = _target!;
     final visit = widget.visit;
     final answer = await _feed.removeView(id);
-    if (!mounted || !identical(visit, widget.visit)) return;
+    if (!mounted || !identical(visit, widget.visit) || _step != .ask) return;
     if (answer != .done) return _refuse(answer == null ? null : .unknown);
     if (_resumes) {
       _resumes = false;
