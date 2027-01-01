@@ -28,14 +28,14 @@
 | change-feed → Return private choices with incident windows | PV11 Private projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV11 Private projection` | green |
 | change-feed → Return private choices with incident windows | PV12 Bounded projection | `correlia_server/test/db/incident_console_feed_test.dart` | `PV12 Bounded projection` | green |
 | operator-console → Apply personal views as complete incident choices | PV13 Built-in queries | `correlia_flutter/test/console_shell_test.dart` | `PV13 Built-in queries` | green |
-| operator-console → Apply personal views as complete incident choices | PV14 History and edits | `correlia_flutter/test/console_shell_test.dart` | `PV14 History and edits` | red |
-| operator-console → Apply personal views as complete incident choices | PV15 Same criteria twice | `correlia_flutter/test/incident_console_test.dart` | `PV15 Same criteria twice` | red |
-| operator-console → Apply personal views as complete incident choices | PV16 Reach every action | `correlia_flutter/test/incident_console_test.dart` | `PV16 Reach every action` | red |
-| operator-console → Manage saved choices without losing the list | PV17 Save applied choices | `correlia_flutter/test/incident_console_test.dart` | `PV17 Save applied choices` | red |
-| operator-console → Manage saved choices without losing the list | PV18 Remove or cancel | `correlia_flutter/test/incident_console_test.dart` | `PV18 Remove or cancel` | red |
+| operator-console → Apply personal views as complete incident choices | PV14 History and edits | `correlia_flutter/test/console_shell_test.dart` | `PV14 History and edits` | green |
+| operator-console → Apply personal views as complete incident choices | PV15 Same criteria twice | `correlia_flutter/test/incident_console_test.dart` | `PV15 Same criteria twice` | green |
+| operator-console → Apply personal views as complete incident choices | PV16 Reach every action | `correlia_flutter/test/incident_console_test.dart` | `PV16 Reach every action` | green |
+| operator-console → Manage saved choices without losing the list | PV17 Save applied choices | `correlia_flutter/test/incident_console_test.dart` | `PV17 Save applied choices` | green |
+| operator-console → Manage saved choices without losing the list | PV18 Remove or cancel | `correlia_flutter/test/incident_console_test.dart` | `PV18 Remove or cancel` | green |
 | operator-console → Manage saved choices without losing the list | PV19 One outstanding write | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV19 One outstanding write` | green |
 | operator-console → Manage saved choices without losing the list | PV20 Session and version | `correlia_flutter/test/incident_feed_controller_test.dart` | `PV20 Session and version` | green |
-| operator-console → Manage saved choices without losing the list | PV21 Offline and return | `correlia_flutter/test/console_shell_test.dart` | `PV21 Offline and return` | red |
+| operator-console → Manage saved choices without losing the list | PV21 Offline and return | `correlia_flutter/test/console_shell_test.dart` | `PV21 Offline and return` | green |
 
 ## Working rules
 
@@ -63,9 +63,9 @@ For red rows demonstrate the intended failure first, then turn the row green wit
 
 ## 4. Operate views at every width
 
-- [ ] 4.1 Start PV14 and PV21 red in console_shell_test.dart and PV15 through PV18 in incident_console_test.dart. Use the existing helpers. Exercise one filtered saved flow on desktop and phone in both themes. Check overflow at 320 and double text, keyboard, touch and speech, live focused removal, an invalid link, offline changes and lost access. Hold a slow list then fail it and choose or remove again. Use representative states for each rule rather than a cross product.
-- [ ] 4.2 Put the V1 button in `_head` in correlia_flutter/lib/main.dart. Reuse the existing choices and nonmodal box in src/incident_controls.dart. Add English ARB, first load, old server, twins and no Save on built-ins. Preserve all filter folds. Pass PV14/15/16/21 and affected IQ13 and SG15 focus walks. Keep saved views reachable even on list error.
-- [ ] 4.3 Implement save, name errors, limits, retained draft, removal list, question with Cancel focused and lighter dark critical edge, lost reply and focus return. Pass PV17/18. Check the saved flow through the controls. Document private searches, fixed dates, removal, sign-in contention and shared links in correlia_flutter/README.md.
+- [x] 4.1 Start PV14 and PV21 red in console_shell_test.dart and PV15 through PV18 in incident_console_test.dart. Use the existing helpers. Exercise one filtered saved flow on desktop and phone in both themes. Check overflow at 320 and double text, keyboard, touch and speech, live focused removal, an invalid link, offline changes and lost access. Hold a slow list then fail it and choose or remove again. Use representative states for each rule rather than a cross product.
+- [x] 4.2 Put the V1 button in `_head` in correlia_flutter/lib/main.dart. Reuse the existing choices and nonmodal box in src/incident_controls.dart. Add English ARB, first load, old server, twins and no Save on built-ins. Preserve all filter folds. Pass PV14/15/16/21 and affected IQ13 and SG15 focus walks. Keep saved views reachable even on list error.
+- [x] 4.3 Implement save, name errors, limits, retained draft, removal list, question with Cancel focused and lighter dark critical edge, lost reply and focus return. Pass PV17/18. Check the saved flow through the controls. Document private searches, fixed dates, removal, sign-in contention and shared links in correlia_flutter/README.md.
 
 ## 5. Verify the built screens and record evidence together
 

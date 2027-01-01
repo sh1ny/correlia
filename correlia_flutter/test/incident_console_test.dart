@@ -8,6 +8,7 @@ import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:correlia_flutter/src/incident_controls.dart' show IncidentViews;
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
@@ -5216,6 +5217,8 @@ void main() {
     Future<void> show(double width, double height, double scale) async {
       const address = '/incidents?rule=rule-55';
       await open(tester, address, width: width, height: height, scale: scale);
+      await tester.ensureVisible(choice('Filters, 1 set'));
+      await tester.pumpAndSettle();
       await tester.tap(choice('Filters, 1 set'));
       await tester.pumpAndSettle();
       final button = menuOf('Rule', 'rule-55');
@@ -6483,5 +6486,486 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     expect(focusedIncident(), '1');
+  });
+
+  const diskView =
+      '/incidents?st=open&severity=error&sort=new&q=full'
+      '&from=2026-11-12T13%3A05%3A00Z&until=2026-11-12T13%3A10%3A00Z&group=team';
+  final longName = 'Weekend ${'abcdefgh' * 7}';
+
+  /// One incident for any choices, and the person's [views].
+  ConsoleIncidentSnapshot keeping(List<ConsoleSavedView>? views) => window(
+    [incident('1')],
+    matchedOpen: 1,
+    matchedEnded: 0,
+    reasons: {},
+    groupCounts: {'1': 1},
+    names: [],
+    views: views,
+  );
+  final tenViews = [
+    view('Cleared', '/incidents?st=ended'),
+    for (final name in ['d', 'e', 'f', 'g', 'h', 'i', 'j', 'k'])
+      view('View $name', '/incidents?q=$name'),
+    view(longName, '/incidents?sort=chg'),
+  ];
+  Finder viewButton([String shown = '.*']) =>
+      find.bySemanticsLabel(RegExp('^View: $shown\$'));
+  Finder saveAs() => find.bySemanticsLabel('Save as view');
+  Finder boxButton(String label) => inside(
+    find.ancestor(
+      of: find.text(label),
+      matching: find.bySubtype<ButtonStyleButton>(),
+    ),
+  );
+  Future<void> tapOn(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('PV15 Same criteria twice', (tester) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = keeping([
+      view('Heartbeats', '/incidents?rule=heartbeat'),
+      view('Night shift', '/incidents?view=7'),
+      view('Opened', '/incidents?st=open&owner=me'),
+      view('Pulse', '/incidents?sort=sev&rule=heartbeat'),
+    ]);
+    final browser = await open(tester, '/incidents?rule=heartbeat');
+    expect(viewButton('Heartbeats'), findsOneWidget);
+    expect(saveAs(), findsNothing);
+    await tapOn(tester, viewButton());
+    const unreadable =
+        'This version of the console cannot open it. '
+        'You can still remove it.';
+    expect(offered(tester), [
+      'All incidents',
+      'Waiting for my teams, not acknowledged',
+      'Acknowledged by me, open only',
+      'Heartbeats',
+      'Night shift, $unreadable',
+      'Opened\nSame choices as Acknowledged by me',
+      'Pulse\nSame choices as Heartbeats',
+    ]);
+    expect(
+      tester
+          .widgetList<Semantics>(inside(find.byType(Semantics)))
+          .where((widget) => widget.properties.checked ?? false),
+      hasLength(1),
+    );
+    expect(
+      tester.getSemantics(item('Heartbeats')),
+      isSemantics(isChecked: true, isFocused: true),
+    );
+    // A matching saved view can be kept a second time.
+    expect(boxButton('Save as view'), findsOneWidget);
+
+    // What the reader types says nothing about the list.
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.enterText(field('Search incidents'), 'x');
+    await tester.pumpAndSettle();
+    expect(viewButton('Heartbeats'), findsOneWidget);
+
+    for (final (path, shown) in [
+      ('/incidents?st=open&owner=me', 'Acknowledged by me'),
+      ('/incidents', 'All incidents'),
+    ]) {
+      await browser.didPushRouteInformation(
+        RouteInformation(uri: Uri.parse(path)),
+      );
+      await tester.pumpAndSettle();
+      expect(viewButton(shown), findsOneWidget);
+      await tapOn(tester, viewButton());
+      expect(find.text('Save as view'), findsNothing);
+      expect(
+        inside(find.text('Change a filter to save a view of your own.')),
+        findsOneWidget,
+      );
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+    await pick(tester, 'Any severity', 'Warning and above');
+    expect(viewButton('none of your views'), findsOneWidget);
+    expect(find.text('No view'), findsOneWidget);
+    expect(saveAs(), findsOneWidget);
+    semantics.dispose();
+  });
+
+  for (final (width, height, scale, dark) in [
+    (1440.0, 900.0, 1.0, false),
+    (390.0, 844.0, 1.0, true),
+    (320.0, 700.0, 1.0, false),
+    (1440.0, 900.0, 2.0, true),
+    (320.0, 568.0, 2.0, false),
+  ]) {
+    testWidgets('PV16 Reach every action at $width px and scale $scale', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final first = Completer<ConsoleIncidentSnapshot>();
+      api
+        ..initial = keeping(tenViews)
+        ..nextSnapshot = () => first.future;
+      final browser = await open(
+        tester,
+        '/incidents?q=no',
+        width: width,
+        height: height,
+        scale: scale,
+        dark: dark,
+      );
+      expect(viewButton('loading'), findsOneWidget);
+      await tapOn(tester, viewButton());
+      expect(inside(find.text('Loading your views.')), findsOneWidget);
+      expect(offered(tester), hasLength(3));
+      await press(tester, LogicalKeyboardKey.escape);
+      first.complete(api.initial);
+      api.nextSnapshot = null;
+      await tester.pumpAndSettle();
+
+      // The title line goes first. Only a phone needs a target of 44 px.
+      expect(viewButton('none of your views'), findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find
+                  .descendant(
+                    of: find.byType(IncidentViews),
+                    matching: find.byType(OutlinedButton),
+                  )
+                  .first,
+            )
+            .height,
+        scale == 2
+            ? 52
+            : width < 700
+            ? 44
+            : 32,
+      );
+      Focus.of(tester.element(find.text('No view'))).requestFocus();
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(saveAs()), isTrue);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(field('Search incidents')), isTrue);
+      await shiftTab(tester);
+      await shiftTab(tester);
+
+      // Down opens the box at the first view. The arrows go around.
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      void shows(Finder part) {
+        final shown = tester.getRect(part);
+        expect(shown.left, greaterThanOrEqualTo(0));
+        expect(shown.right, lessThanOrEqualTo(width));
+        expect(shown.bottom, lessThanOrEqualTo(height));
+        expect(shown.top, greaterThanOrEqualTo(0));
+      }
+
+      for (final (key, name) in [
+        (LogicalKeyboardKey.home, 'All incidents'),
+        (LogicalKeyboardKey.arrowUp, longName),
+        (LogicalKeyboardKey.arrowDown, 'All incidents'),
+        (LogicalKeyboardKey.end, longName),
+        (LogicalKeyboardKey.arrowUp, 'View k'),
+      ]) {
+        await press(tester, key);
+        final option = find.ancestor(
+          of: inside(find.textContaining(name)),
+          matching: find.byType(MenuItemButton),
+        );
+        expect(hasFocus(option), isTrue, reason: name);
+        if (name != longName) shows(option);
+      }
+      // Tab goes to the action, back to the same view, then out.
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(boxButton('Remove a view')), isTrue);
+      shows(boxButton('Remove a view'));
+      await shiftTab(tester);
+      expect(hasFocus(item('View k')), isTrue);
+      await shiftTab(tester);
+      expect(dialog, findsNothing);
+      expect(hasFocus(viewButton()), isTrue);
+
+      // The last view can be removed, by its whole name.
+      await tapOn(tester, viewButton());
+      await tester.ensureVisible(boxButton('Remove a view'));
+      await tapOn(tester, boxButton('Remove a view'));
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(
+        tester.getSemantics(dialog),
+        isSemantics(label: 'Remove this view? $longName'),
+      );
+      expect(hasFocus(boxButton('Cancel')), isTrue);
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(boxButton('Remove view')), isTrue);
+      shows(boxButton('Remove view'));
+      // Each Escape goes back one step.
+      for (final step in ['Remove a view', 'Views']) {
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(tester.getSemantics(dialog), isSemantics(label: step));
+      }
+      expect(tester.takeException(), isNull);
+
+      // Another device removes the view that has the focus.
+      await press(tester, LogicalKeyboardKey.home);
+      for (var line = 0; line < 4; line++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(hasFocus(item('View d')), isTrue);
+      api.initial = keeping([...tenViews.skip(2)]);
+      api.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.fireLatest();
+      await tester.pumpAndSettle();
+      expect(hasFocus(item('View e')), isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(hasFocus(viewButton('View e')), isTrue);
+      expect('${browser.value.uri}', '/incidents?q=e');
+
+      // The button stays while the list cannot be read, but not on a bad link.
+      await browser.didPushRouteInformation(
+        RouteInformation(uri: Uri.parse('/incidents?st=x')),
+      );
+      await tester.pumpAndSettle();
+      expect(viewButton(), findsNothing);
+      semantics.dispose();
+    });
+  }
+
+  for (final (width, dark) in [(1440.0, true), (390.0, false)]) {
+    testWidgets('PV17 Save applied choices at $width px', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final two = [
+        view('Heartbeats', '/incidents?rule=heartbeat'),
+        view('Twin', diskView),
+      ];
+      api.initial = keeping(two);
+      final browser = await open(tester, diskView, width: width, dark: dark);
+      api.details.add(() async => members([member('10')]));
+      await expand(tester, '1');
+      expect(find.text('Alert on node'), findsOneWidget);
+      await tester.enterText(field('Search incidents'), 'db');
+      await tester.pumpAndSettle();
+      final reads = api.queries.length;
+      await tapOn(tester, viewButton('Twin'));
+      await tapOn(tester, boxButton('Save as view'));
+      expect(hasFocus(typing), isTrue);
+      const keeps =
+          'Only you see this view. It keeps the applied filters, order and '
+          'grouping. Opening times keep their dates. The search text is stored '
+          'on the server. The new search is not applied, so it is not saved. '
+          'Twin already keeps the same choices.';
+      expect(inside(find.text(keeps)), findsOneWidget);
+
+      for (final (name, error) in [
+        ('  ', 'Enter a name.'),
+        ('a\tb', 'Remove the control characters, for example a tab.'),
+        ('x' * 65, 'Use at most 64 characters. This name has 65.'),
+        (' HEARTBEATS ', 'There is already a view called "Heartbeats".'),
+        ('all incidents', 'There is already a view called "All incidents".'),
+      ]) {
+        await tester.enterText(typing, name);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(hasFocus(typing), isTrue, reason: name);
+        expect(inside(find.text(error)), findsOneWidget);
+        expect(
+          tester.getSemantics(field('View name')),
+          isSemantics(hint: '$error $keeps'),
+        );
+        await tester.enterText(typing, 'Disk');
+        await tester.pumpAndSettle();
+        expect(inside(find.text(error)), findsNothing);
+      }
+      expect(api.viewChanges, isEmpty);
+
+      // A click outside keeps the name. Cancel drops it.
+      await tapOn(tester, find.byKey(const ValueKey('page-title')));
+      expect(dialog, findsNothing);
+      Future<void> openForm() async {
+        await tapOn(tester, viewButton());
+        await tapOn(tester, boxButton('Save as view'));
+      }
+
+      String name() => tester.widget<TextField>(typing).controller!.text;
+      await openForm();
+      expect(name(), 'Disk');
+      await tapOn(tester, boxButton('Cancel'));
+      expect(hasFocus(viewButton()), isTrue);
+      await openForm();
+      expect(name(), isEmpty);
+
+      // Two refusals and a lost answer keep the name and the box.
+      final full = [
+        for (var n = 0; n < 10; n++) view('V$n', '/incidents?q=$n'),
+      ];
+      await tester.enterText(typing, 'Disk');
+      for (final (code, text, views) in [
+        (
+          'duplicate_view_name',
+          'There is already a view called "Disk".',
+          two,
+        ),
+        (
+          null,
+          'Correlia could not confirm that the view was saved. '
+              'Look at your views before you try again.',
+          two,
+        ),
+        (
+          'view_limit',
+          'You have ten saved views, the most possible. '
+              'Remove one to save another.',
+          full,
+        ),
+      ]) {
+        final answer = Completer<void>();
+        api
+          ..onViewChange = (() => answer.future)
+          ..initial = keeping(views);
+        await tapOn(tester, boxButton('Save view'));
+        expect(boxButton('Saving'), findsOneWidget);
+        expect(hasFocus(boxButton('Saving')), isTrue);
+        final sent = api.viewChanges.length;
+        await tapOn(tester, boxButton('Saving'));
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(api.viewChanges, hasLength(sent));
+        expect(api.viewChanges.last, ['Disk', diskView]);
+        answer.completeError(
+          code == null
+              ? TimeoutException('lost')
+              : IncidentConsoleException(code: code),
+        );
+        await tester.pumpAndSettle();
+        expect(inside(find.text(text)), findsOneWidget);
+        expect(name(), 'Disk');
+      }
+
+      // At the limit the form offers a removal and comes back with the name.
+      api.onViewChange = null;
+      expect(hasFocus(boxButton('Remove a view')), isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tapOn(tester, item('V3'));
+      api.initial = keeping([...full]..removeAt(3));
+      await tapOn(tester, boxButton('Remove view'));
+      expect(api.viewChanges.last, ['id-V3']);
+      expect(announced('View V3 removed.'), findsOneWidget);
+      expect(hasFocus(typing), isTrue);
+      expect(name(), 'Disk');
+      api.initial = keeping([...full.take(3), view('Disk', diskView)]);
+      await tapOn(tester, boxButton('Save view'));
+      expect(dialog, findsNothing);
+      expect(announced('View Disk saved.'), findsOneWidget);
+      expect(hasFocus(viewButton('Disk')), isTrue);
+
+      // Nothing else moved: the same list, the open row and the typed text.
+      expect('${browser.value.uri}', diskView);
+      expect(api.queries.skip(reads).toSet(), {api.queries[reads - 1]});
+      expect(find.text('Alert on node'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: field('Search incidents'),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'db',
+      );
+
+      // Other choices drop a typed name.
+      await browser.didPushRouteInformation(
+        RouteInformation(uri: Uri.parse('/incidents?q=x')),
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, saveAs());
+      await tester.enterText(typing, 'Lost');
+      await browser.didPushRouteInformation(
+        RouteInformation(uri: Uri.parse('/incidents?q=y')),
+      );
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      await tapOn(tester, saveAs());
+      expect(name(), isEmpty);
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('PV18 Remove or cancel', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final strange = view(longName, '/incidents?view=7');
+    final kept = view('Kept', '/incidents?q=full');
+    api.initial = keeping([kept, strange]);
+    final browser = await open(tester, '/incidents?q=full');
+    api.details.add(() async => members([member('10')]));
+    await expand(tester, '1');
+    expect(find.text('Alert on node'), findsOneWidget);
+    Future<void> openRemoval() async {
+      await tapOn(tester, viewButton());
+      await tapOn(tester, boxButton('Remove a view'));
+    }
+
+    await openRemoval();
+    expect(inside(find.text('Remove which view?')), findsOneWidget);
+    expect(offered(tester), ['Kept', longName]);
+    await tapOn(tester, item('Kept'));
+    expect(inside(find.text('Remove this view?')), findsOneWidget);
+    expect(inside(find.text('Kept')), findsOneWidget);
+    expect(hasFocus(boxButton('Cancel')), isTrue);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(offered(tester), ['Kept', longName]);
+    expect(api.viewChanges, isEmpty);
+
+    // Nobody knows whether the first removal happened.
+    await tapOn(tester, item(longName));
+    final answer = Completer<void>();
+    api.onViewChange = () => answer.future;
+    await tapOn(tester, boxButton('Remove view'));
+    expect(hasFocus(boxButton('Removing')), isTrue);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Removing').first),
+      isSemantics(hasEnabledState: true, isEnabled: false, isFocused: true),
+    );
+    answer.completeError(TimeoutException('lost'));
+    await tester.pumpAndSettle();
+    expect(
+      inside(
+        find.text(
+          'Correlia could not confirm that the view was removed. '
+          'Look at your views before you try again.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(hasFocus(boxButton('Cancel')), isTrue);
+
+    // The box keeps its view, also when that is gone. The list stays.
+    api
+      ..onViewChange = null
+      ..initial = keeping([kept]);
+    api.streams.last.add(FeedWakeUp());
+    await tester.pump();
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    expect(inside(find.text(longName)), findsOneWidget);
+    await tapOn(tester, boxButton('Remove view'));
+    expect(api.viewChanges, [
+      for (var n = 0; n < 2; n++) ['id-$longName'],
+    ]);
+    expect(dialog, findsNothing);
+    expect(hasFocus(viewButton('Kept')), isTrue);
+
+    await openRemoval();
+    await tapOn(tester, item('Kept'));
+    api.initial = keeping([]);
+    await tapOn(tester, boxButton('Remove view'));
+    expect(announced('View Kept removed.'), findsOneWidget);
+    expect(hasFocus(viewButton('none of your views')), isTrue);
+    expect('${browser.value.uri}', '/incidents?q=full');
+    expect(find.text('Alert on node'), findsOneWidget);
+    await tapOn(tester, viewButton());
+    expect(boxButton('Remove a view'), findsNothing);
+    semantics.dispose();
   });
 }

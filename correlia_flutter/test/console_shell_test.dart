@@ -841,6 +841,8 @@ void main() {
       tester.element(find.text(text)),
     ).hasPrimaryFocus;
     await key(LogicalKeyboardKey.tab);
+    expect(chooses('All incidents'), isTrue);
+    await key(LogicalKeyboardKey.tab);
     expect(focusedField(tester, 'Search incidents'), isTrue);
     for (final text in choices) {
       await key(LogicalKeyboardKey.tab);
@@ -860,6 +862,8 @@ void main() {
     }
     await back();
     expect(focusedField(tester, 'Search incidents'), isTrue);
+    await back();
+    expect(chooses('All incidents'), isTrue);
     await back();
     expect(onSignOut(), isTrue);
     await back();
@@ -4331,6 +4335,196 @@ void main() {
       expect(reports, [(address, false)]);
       expect('${browser.value.uri}', address);
     }
+  });
+
+  Finder viewButton([String shown = '.*']) =>
+      find.bySemanticsLabel(RegExp('^View: $shown\$'));
+  Finder viewItem(String name) => find.widgetWithText(MenuItemButton, name);
+  Future<void> openView(WidgetTester tester, String name) async {
+    await tapOn(tester, viewButton());
+    await tapOn(tester, viewItem(name));
+  }
+
+  testWidgets('PV14 History and edits', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    const disk = '/incidents?st=open&severity=error&sort=new&q=full&group=team';
+    ConsoleIncidentSnapshot answer(List<String> names) => window(
+      [for (var n = 1; n < 30; n++) incident('$n')],
+      matchedOpen: 29,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {'1': 29},
+      names: [],
+      views: [for (final name in names) view(name, disk)],
+    );
+    incidents
+      ..initial = answer(['Disk', 'Old'])
+      ..details.add(() async => members([member('10')]));
+    final reports = recordHistory(tester, '/incidents');
+    final browser = (await start(tester, path: '/incidents'))!;
+    await tapOn(tester, find.byKey(const ValueKey('incident-1')));
+    expect(find.text('Alert on node'), findsOneWidget);
+    final list = find.descendant(
+      of: find.byType(IncidentListPage),
+      matching: find.byType(Scrollable),
+    );
+    await tester.drag(list.first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await enter(tester, 'Search incidents', 'draft');
+
+    // A view replaces everything, also what was typed but not applied.
+    reports.clear();
+    await openView(tester, 'Disk');
+    expect(reports, [(disk, false)]);
+    expect(typed(tester, 'Search incidents'), 'full');
+    expect(find.text('Alert on node'), findsNothing);
+    expect(tester.state<ScrollableState>(list.first).position.pixels, 0);
+    expect(viewButton('Disk'), findsOneWidget);
+
+    // The same view again is no reason to read or to add an entry.
+    await enter(tester, 'Search incidents', 'draft');
+    final reads = incidents.queries.length;
+    reports.clear();
+    await openView(tester, 'Disk');
+    expect(incidents.queries, hasLength(reads));
+    expect(reports, isEmpty);
+    expect(typed(tester, 'Search incidents'), 'draft');
+
+    // A view with the same search still drops the draft.
+    incidents.initial = incidents.initial.copyWith(
+      savedViews: [
+        ...answer(['Disk', 'Old']).savedViews!,
+        view('Order', disk.replaceFirst('sort=new', 'sort=chg')),
+      ],
+    );
+    await check(tester, 'incidents');
+    await openView(tester, 'Order');
+    expect(typed(tester, 'Search incidents'), 'full');
+
+    for (final (path, shown) in [
+      (disk, 'Disk'),
+      ('/incidents', 'All incidents'),
+      (disk, 'Disk'),
+    ]) {
+      await browseTo(tester, browser, path);
+      expect(viewButton(shown), findsOneWidget);
+      expect('${browser.value.uri}', path);
+    }
+
+    // An edit leaves the view. Clearing keeps the order and the group.
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Severity: ')));
+    await tapOn(tester, viewItem('Any severity'));
+    expect(viewButton('none of your views'), findsOneWidget);
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect('${browser.value.uri}', '/incidents?sort=new&group=team');
+    expect(viewButton('none of your views'), findsOneWidget);
+    expect(incidents.viewChanges, isEmpty);
+
+    // While a list loads and after it failed, the views stay and can change.
+    final slow = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => slow.future;
+    await openView(tester, 'Disk');
+    expect(viewButton('Disk'), findsOneWidget);
+    slow.completeError(ServerpodClientInternalServerError());
+    await tester.pumpAndSettle();
+    expect(find.text('Error'), findsOneWidget);
+    await tapOn(tester, viewButton());
+    expect(viewItem('Old'), findsOneWidget);
+    await tapOn(tester, find.text('Remove a view'));
+    await tapOn(tester, viewItem('Old'));
+    incidents
+      ..nextSnapshot = null
+      ..initial = answer(['Disk']);
+    await tapOn(tester, signInButton('Remove view'));
+    expect(incidents.viewChanges, [
+      ['id-Old'],
+    ]);
+    await openView(tester, 'All incidents');
+    expect('${browser.value.uri}', '/incidents');
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('PV21 Offline and return', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    ConsoleIncidentSnapshot answer(List<ConsoleSavedView>? views) => window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+      views: views,
+    );
+    incidents.initial = answer([view('Mine', '/incidents?q=secret')]);
+    final browser = (await start(tester, path: '/incidents?q=x'))!;
+    final saveAs = signInButton('Save as view');
+    await tapOn(tester, saveAs);
+    final name = find.descendant(
+      of: spokenField('View name'),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(name, 'Private');
+    for (final list in [alerts.streams, incidents.streams]) {
+      list.last.addError(TimeoutException('transport gone'));
+    }
+    await settle(tester);
+
+    // Nothing can be saved now, and the form says why.
+    const offline =
+        'You can save and remove views when the connection is back.';
+    expect(find.text(offline), findsOneWidget);
+    await tapOn(tester, signInButton('Save view'));
+    expect(incidents.viewChanges, isEmpty);
+    await tapOn(tester, find.byKey(const ValueKey('page-title')));
+    expect(tester.widget<ButtonStyleButton>(saveAs).enabled, isFalse);
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+
+    // A view can be chosen, like any filter. Its list waits.
+    await tapOn(tester, viewButton());
+    expect(find.text(offline), findsOneWidget);
+    expect(find.text('Remove a view'), findsNothing);
+    await tapOn(tester, viewItem('Mine'));
+    expect('${browser.value.uri}', '/incidents?q=secret');
+    expect(viewButton('Mine'), findsOneWidget);
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    await retryAfter(tester, 1);
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    await tapOn(tester, viewButton());
+    expect(find.text('Remove a view'), findsOneWidget);
+
+    // Another person at the same address sees nothing of it.
+    final answering = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => answering.future;
+    session.who = person('grace@example.org')
+      ..id = UuidValue.fromString('5cb8d1a0-9d2f-4c80-9d0c-4d1e6a3f7b12');
+    alerts.streams.last.addError(TimeoutException('transport gone'));
+    await settle(tester);
+    await retryAfter(tester, 1);
+    expect(find.text('Mine'), findsNothing);
+    expect(find.text('Remove a view'), findsNothing);
+    expect('${browser.value.uri}', '/incidents?q=secret');
+    expect(viewButton('loading'), findsOneWidget);
+
+    // A server without saved views still offers the three of the console.
+    answering.complete(answer(null));
+    await tester.pumpAndSettle();
+    expect(viewButton('none'), findsOneWidget);
+    expect(saveAs, findsNothing);
+    await tapOn(tester, viewButton());
+    expect(
+      find.text('This server does not keep saved views.'),
+      findsOneWidget,
+    );
+    expect(find.byType(MenuItemButton), findsNWidgets(3));
+    expect(find.text('Remove a view'), findsNothing);
+
+    // A broken link has its own way out.
+    await browseTo(tester, browser, '/incidents?q=');
+    expect(find.text(badLink), findsOneWidget);
+    expect(viewButton(), findsNothing);
+    semantics.dispose();
   });
 
   testWidgets('IQ15 Late answer and loss of access', (tester) async {
