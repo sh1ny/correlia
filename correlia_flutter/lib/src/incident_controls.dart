@@ -1634,7 +1634,8 @@ final class _NamePickerState extends State<_NamePicker> {
     }
   }
 
-  /// Scrolls until what [context] builds is [below] the top of the names.
+  /// Scrolls until what [context] builds is [below] the top of the names, or
+  /// closer to it if the menu is too low.
   void _reveal(BuildContext context, double below) {
     final shown = context.findRenderObject()!;
     final names = Scrollable.of(context);
@@ -1646,8 +1647,10 @@ final class _NamePickerState extends State<_NamePicker> {
     final position = (all ?? names).position;
     final top = (all == null ? inner : RenderAbstractViewport.of(inner.parent))
         .getOffsetToReveal(shown, 0);
+    final spare = position.viewportDimension - shown.paintBounds.height;
+    final above = math.min(below, math.max(0.0, spare));
     position.jumpTo(
-      (top.offset - below).clamp(0.0, position.maxScrollExtent).toDouble(),
+      (top.offset - above).clamp(0.0, position.maxScrollExtent).toDouble(),
     );
   }
 

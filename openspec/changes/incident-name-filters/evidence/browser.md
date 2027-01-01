@@ -1,6 +1,6 @@
 # Browser checks
 
-Run on 2027-01-01 with Playwright 1.66.1, headless, against a production image built from the final code of this branch. Each run used its own random project, made-up people and made-up secrets.
+Run on 2027-01-01 with Playwright 1.66.1, headless, against a production image built from this branch after the first round of the code review. Later changes only affect which name comes into view in a very low menu, and a widget test covers that. Each run used its own random project, made-up people and made-up secrets.
 
 ## Sign-in flow
 

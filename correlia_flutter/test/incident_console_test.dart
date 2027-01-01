@@ -5206,7 +5206,7 @@ void main() {
   testWidgets('NF16 A low menu keeps the choice and a long message in reach', (
     tester,
   ) async {
-    final answer = Completer<ConsoleNameResult>();
+    var answer = Completer<ConsoleNameResult>();
     final rules = {for (var n = 10; n < 60; n++) 'rule-$n': 'rule-$n'};
     api
       ..initial = named({
@@ -5232,11 +5232,17 @@ void main() {
     }
 
     // Everything below the field scrolls here, not only the names.
-    await show(390, 420, 1);
-    answer.complete(nameResult(.rule, rules));
-    await tester.pumpAndSettle();
-    expect(hasFocus(item('rule-55')), isTrue);
-    inView(item('rule-55'));
+    for (final (width, height, scale) in [
+      (390.0, 420.0, 1.0),
+      (320.0, 320.0, 2.0),
+    ]) {
+      answer = Completer();
+      await show(width, height, scale);
+      answer.complete(nameResult(.rule, rules));
+      await tester.pumpAndSettle();
+      expect(hasFocus(item('rule-55')), isTrue);
+      inView(item('rule-55'));
+    }
 
     await show(320, 420, 2);
     await tester.enterText(typing, 'x' * 255);
