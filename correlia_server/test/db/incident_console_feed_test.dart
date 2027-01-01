@@ -269,6 +269,7 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         ConsoleIncidentStatus status = .all,
         ConsoleIncidentSeverity severity = .any,
         ConsoleIncidentSort sort = .severity,
+        ConsoleIncidentGroup? group,
       }) => ConsoleIncidentQuery(
         status: status,
         severity: severity,
@@ -276,6 +277,7 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         q: text,
         from: from,
         until: until,
+        group: group,
       );
 
       /// The open and ended matches after the four totals.
@@ -1034,6 +1036,381 @@ FROM generate_series(1,50) n;
             expect(counts(found), (id, 2, 0, 0, id, 2));
             expect(found.summaryMatches, reasons);
           }
+        }
+      });
+
+      test('SG6 Groups across the cut', () async {
+        final admin = await addReader(session, role: .admin);
+        await put([
+          for (var n = 0; n < 503; n++)
+            {
+              'id': 3000 + n,
+              'severity': 'error',
+              'opened': 9000 - n,
+              'changed': 9000 - n,
+              'team': n < 498 ? 'storage' : (n < 502 ? 'net' : 'support'),
+              'parts': [part('app-$n')],
+            },
+          for (var n = 0; n < 12; n++)
+            {
+              'id': 4000 + n,
+              'status': 'resolved',
+              'changed': n,
+              'team': 'storage',
+              'parts': [part('app-ended')],
+            },
+        ]);
+
+        /// Expects the same window with and without teams, and [sizes] as the
+        /// teams with an open row in it.
+        Future<void> cut(int open, Map<String, int> sizes) async {
+          for (final text in [null, 'app']) {
+            for (final sort in ConsoleIncidentSort.values) {
+              final reason = '$open $text ${sort.name}';
+              final flat = await snapshot(
+                by: admin,
+                query: search(text, sort: sort),
+              );
+              final found = await snapshot(
+                by: admin,
+                query: search(text, sort: sort, group: .team),
+              );
+              expect(ids(found), ids(flat), reason: reason);
+              expect(ids(found), [
+                for (var n = 0; n < open && n < 500; n++) '${3000 + n}',
+                if (open == 499) '3499',
+              ], reason: reason);
+              final ended = 515 - open;
+              expect(counts(found), (open, ended, 0, 0, open, ended));
+              expect(found.summaryMatches, flat.summaryMatches);
+              final shown = found.rows.where((row) => row.status == 'open');
+              expect({for (final row in shown) row.teamKey}, sizes.keys);
+              expect(found.groupCounts, {
+                for (final row in shown) row.id: sizes[row.teamKey],
+              }, reason: reason);
+            }
+          }
+        }
+
+        await cut(503, {'storage': 498, 'net': 4});
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET team_id='net' WHERE id=3502",
+        );
+        await cut(503, {'storage': 498, 'net': 5});
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET team_id='storage'",
+        );
+        for (final open in [501, 500, 499]) {
+          await session.db.unsafeExecute(
+            "UPDATE incidents SET status='closed' "
+            'WHERE id BETWEEN ${3000 + open} AND 3999',
+          );
+          await cut(open, {'storage': open});
+        }
+        final ended = await snapshot(
+          by: admin,
+          query: search(null, status: .ended, group: .team),
+        );
+        expect(ended.groupCounts, isEmpty);
+        expect(ended.rows.map((row) => row.teamKey), everyElement('storage'));
+      });
+
+      test('SG7-G Quiet or concurrent changes', () async {
+        final alex = await person('alex.group');
+        for (final team in ['blue', 'twin']) {
+          await grant(viewer, team, 'viewer');
+        }
+        await session.db.unsafeExecute("UPDATE team SET name='Same'");
+        await put([
+          for (final row in <Map<String, Object?>>[
+            {
+              'id': 1,
+              'severity': 'critical',
+              'team': 'blue',
+              'owner': 'person:${alex.id}',
+              'changed': 0,
+            },
+            {
+              'id': 2,
+              'severity': 'error',
+              'rule': 'R',
+              'owner': 'alex.group@example.test',
+            },
+            {'id': 3, 'severity': 'warning', 'team': 'twin'},
+            {
+              'id': 4,
+              'severity': 'unknown',
+              'team': 'blue',
+              'rule': 'R',
+              'owner': 'Alex.group@example.test',
+            },
+            {'id': 10, 'severity': 'info', 'owner': 'alex.group@example.test '},
+            {'id': 9, 'severity': 'info', 'rule': 'R'},
+            for (var n = 20; n < 516; n++)
+              {
+                'id': n,
+                'team': 'twin',
+                'rule': 'bulk',
+                'owner': 'bulk',
+                'changed': n == 515 ? 1 : null,
+              },
+            {'id': 600, 'status': 'closed', 'team': 'blue', 'changed': 2},
+          ])
+            {
+              ...row,
+              'parts': [part('item')],
+            },
+        ]);
+        await waitForSetupActivity();
+        final start = (await snapshot()).cursor;
+
+        // Every read of one view, grouped and not.
+        Future<
+          List<
+            (
+              ConsoleIncidentGroup,
+              ConsoleIncidentSnapshot,
+              ConsoleIncidentFeed,
+              ConsoleIncidentFeed,
+            )
+          >
+        >
+        views(IncidentReadSql sql) async {
+          final reader = IncidentConsoleReader(sql, teamReader(viewer));
+          return [
+            for (final group in ConsoleIncidentGroup.values)
+              for (final text in [null, 'item'])
+                for (final from in [
+                  start,
+                  'v1.0.0',
+                ].map(FeedCursor.parse))
+                  (
+                    group,
+                    await reader.snapshot(search(text, group: group)),
+                    await reader.feed(from, 100, search(text, group: group)),
+                    await reader.feed(from, 100, search(text)),
+                  ),
+          ];
+        }
+
+        Map<String, Object?> facts(ConsoleIncidentView row) => row.toJson()
+          ..remove('teamKey')
+          ..remove('teamName');
+        List<Object?> ledger(ConsoleIncidentFeed page) => [
+          page.entries.map((entry) => entry.toJson()).toList(),
+          [...page.updates, ...page.window.rows].map(facts).toList(),
+          (page.more, page.heldBack, page.window.cursor),
+          (page.window.accessStamp, page.window.hasRules),
+          counts(page.window),
+          page.window.summaryMatches,
+        ];
+
+        final viewed = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          await sql.query('SELECT 1');
+          viewed.complete();
+          await release.future;
+          return views(sql);
+        });
+        try {
+          await viewed.future;
+          // Nothing here writes an activity or a version.
+          for (final change in [
+            "UPDATE team SET name='Renamed' WHERE key='blue'",
+            "UPDATE person SET active=false WHERE id='${alex.id}'",
+            "UPDATE incidents SET owner_ref='person:${alex.id}' WHERE id=9",
+            'UPDATE incidents SET team_id=NULL,owner_ref=NULL WHERE id=515',
+          ]) {
+            await session.db.unsafeExecute(change);
+          }
+        } finally {
+          release.complete();
+        }
+        const alexAs = 'alex.group@example.test';
+        for (final (pages, name, sizes) in [
+          (
+            await held,
+            'Same',
+            <ConsoleIncidentGroup, Map<String?, int>>{
+              .team: {'blue': 2, 'twin': 497, null: 3},
+              .rule: {'r': 3, 'R': 3, 'bulk': 496},
+              .owner: {
+                alexAs: 2,
+                'Alex.group@example.test': 1,
+                '$alexAs ': 1,
+                null: 2,
+                'bulk': 496,
+              },
+            },
+          ),
+          (
+            await reader.run(session, views),
+            'Renamed',
+            <ConsoleIncidentGroup, Map<String?, int>>{
+              .team: {'blue': 2, 'twin': 496, null: 4},
+              .rule: {'r': 3, 'R': 3, 'bulk': 496},
+              .owner: {
+                alexAs: 3,
+                'Alex.group@example.test': 1,
+                '$alexAs ': 1,
+                null: 2,
+                'bulk': 495,
+              },
+            },
+          ),
+        ]) {
+          for (final (group, list, page, plain) in pages) {
+            expect(ledger(page), ledger(plain), reason: group.name);
+            expect(plain.window.groupCounts, isNull);
+            for (final window in [list, page.window]) {
+              expect(ids(window).take(7), [
+                '1',
+                '2',
+                '3',
+                '4',
+                '9',
+                '10',
+                '20',
+              ]);
+              expect(window.rows, hasLength(500));
+              expect(window.groupCounts, {
+                for (final row in window.rows)
+                  row.id:
+                      sizes[group]![switch (group) {
+                        .team => row.teamKey,
+                        .rule => row.ruleId,
+                        .owner => row.owner,
+                      }],
+              }, reason: group.name);
+            }
+            final team = group == .team;
+            String label(ConsoleIncidentView row) =>
+                '${row.id} ${row.teamKey} ${row.teamName}';
+            expect(page.window.rows.take(3).map(label), [
+              team ? '1 blue $name' : '1 null null',
+              '2 null null',
+              team ? '3 twin Same' : '3 null null',
+            ]);
+            // Also the ended incident and the one behind the limit.
+            expect(
+              page.updates.map(label),
+              page.entries.isEmpty
+                  ? isEmpty
+                  : [
+                      team ? '1 blue $name' : '1 null null',
+                      team && name == 'Same'
+                          ? '515 twin Same'
+                          : '515 null null',
+                      team ? '600 blue $name' : '600 null null',
+                    ],
+            );
+            expect(plain.updates.map((row) => row.teamKey), everyElement(null));
+          }
+        }
+      });
+
+      test('SG8-G Invisible competitors', () async {
+        await grant(viewer, 'blue', 'viewer');
+        await session.db.unsafeExecute(
+          "INSERT INTO team VALUES ('red','red') ON CONFLICT DO NOTHING",
+        );
+        await session.db.unsafeExecute("UPDATE team SET name='Same'");
+        await put([
+          {'id': 1, 'severity': 'warning', 'team': 'blue', 'owner': 'one'},
+          {
+            'id': 2,
+            'severity': 'info',
+            'parts': [part('db-1')],
+          },
+          {'id': 3, 'status': 'closed', 'team': 'blue', 'changed': 0},
+        ]);
+        await place(1, 'DB slow');
+        await waitForSetupActivity();
+        final admin = await addReader(session, role: .admin);
+        final queries = [
+          for (final group in ConsoleIncidentGroup.values)
+            for (final text in [null, 'db'])
+              for (final sort in ConsoleIncidentSort.values)
+                search(text, sort: sort, group: group),
+        ];
+        Future<List<String>> seen(PersonRow by) async => [
+          for (final query in queries)
+            for (final (window, updates) in [
+              (await snapshot(by: by, query: query), null),
+              await read(
+                (r) => r.feed(FeedCursor.parse('v1.0.0'), 100, query),
+                by: by,
+              ).then((page) => (page.window, page.updates)),
+            ])
+              jsonEncode({
+                ...window.toJson()..remove('cursor'),
+                'updates': updates?.map((row) => row.toJson()).toList(),
+              }),
+        ];
+        final alone = await seen(viewer);
+        expect(alone.first, contains('"groupCounts":{"1":1,"2":1}'));
+
+        // The same rule, owner and team name, with a higher rank.
+        await put([
+          for (var n = 1000; n < 1600; n++)
+            {
+              'id': n,
+              'team': 'red',
+              'severity': 'critical',
+              'opened': 90,
+              'changed': n == 1000 ? 90 : null,
+              'owner': 'one',
+              'parts': [part('db')],
+            },
+        ]);
+        await place(1001, 'DB slower');
+        while ((await read(
+          (r) => r.feed(FeedCursor.parse('v1.0.0'), 100),
+          by: admin,
+        )).heldBack) {}
+        expect(await seen(viewer), alone);
+
+        Future<Map<String, int>?> sizes(
+          ConsoleIncidentGroup group, {
+          PersonRow? by,
+        }) async => (await snapshot(
+          by: by,
+          query: search(null, group: group),
+        )).groupCounts;
+        for (final by in [admin, viewer]) {
+          if (by == viewer) await grant(viewer, 'red', 'viewer');
+          for (final (group, size) in [
+            (ConsoleIncidentGroup.team, 600),
+            (ConsoleIncidentGroup.rule, 602),
+            (ConsoleIncidentGroup.owner, 601),
+          ]) {
+            expect(await sizes(group, by: by), {
+              for (var n = 1000; n < 1500; n++) '$n': size,
+            });
+          }
+        }
+        await grant(viewer, 'red', null);
+        expect(await seen(viewer), alone);
+        await grant(viewer, 'blue', null);
+        expect(await sizes(.rule), {'2': 1});
+        for (final query in queries) {
+          final (list, page) = await reader.run(session, (sql) async {
+            final denied = IncidentConsoleReader(
+              sql,
+              teamReader(admin, const NoAccess()),
+            );
+            return (
+              await denied.snapshot(query),
+              await denied.feed(FeedCursor.parse('v1.0.0'), 100, query),
+            );
+          });
+          for (final window in [list, page.window]) {
+            expect(window.rows, isEmpty);
+            expect(window.groupCounts, isEmpty);
+            expect(counts(window), (0, 0, 0, 0, 0, 0));
+          }
+          expect([...page.entries, ...page.updates], isEmpty);
         }
       });
 

@@ -827,6 +827,7 @@ void main() {
     const choices = [
       'Search',
       'Any opening time',
+      'Not grouped',
       'Open and ended',
       'Any severity',
       'Most severe first',
@@ -2477,6 +2478,7 @@ void main() {
     String? q,
     String? from,
     String? until,
+    ConsoleIncidentGroup? group,
   }) => ConsoleIncidentQuery(
     status: status,
     severity: severity,
@@ -2484,6 +2486,7 @@ void main() {
     q: q,
     from: from,
     until: until,
+    group: group,
   );
 
   /// Records what the console asks the browser to do with its history.
@@ -2631,6 +2634,75 @@ void main() {
     expect(incidents.queries.length, reads);
   });
 
+  testWidgets('SG1-G Grouped links and bad choices', (tester) async {
+    await useRealFont(tester);
+    for (final (path, query, link) in [
+      ('/incidents?group=none', choices(), '/incidents'),
+      ('/?group=team', choices(group: .team), '/incidents?group=team'),
+      (
+        '/incidents?%67roup=rule&sort=sev&st=all',
+        choices(group: .rule),
+        '/incidents?group=rule',
+      ),
+      (
+        '/incidents?group=owner&until=2026-12-30T14%3A10%3A00%2B01%3A00'
+            '&q=%20disk%20&sort=new&severity=error&st=open',
+        choices(
+          status: .open,
+          severity: .error,
+          sort: .newest,
+          q: 'disk',
+          until: '2026-12-30T13:10:00Z',
+          group: .owner,
+        ),
+        '/incidents?st=open&severity=error&sort=new&q=disk'
+            '&until=2026-12-30T13%3A10%3A00Z&group=owner',
+      ),
+      // A group stays in the link while only ended incidents show.
+      (
+        '/incidents?group=team&st=ended',
+        choices(status: .ended, group: .team),
+        '/incidents?st=ended&group=team',
+      ),
+    ]) {
+      final open = query.status != .ended;
+      incidents.initial = window(
+        [incident('1', status: open ? 'open' : 'resolved')],
+        matchedOpen: open ? 1 : 0,
+        matchedEnded: open ? 0 : 1,
+        reasons: {},
+        groupCounts: query.group == null ? null : {if (open) '1': 1},
+      );
+      // The choices last through the sign-in, and nothing reads before it.
+      session.who = null;
+      final reports = recordHistory(tester, path);
+      final before = incidents.queries.length;
+      final browser = await reload(tester, path);
+      expect(incidents.queries.length, before, reason: path);
+      await enterAs(tester, ada);
+      await tester.pumpAndSettle();
+      expect(incidents.queries.skip(before), [query], reason: path);
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(reports.toSet(), {('${Uri.parse(path)}', true)});
+      await tab(tester, 'alerts');
+      await tab(tester, 'incidents');
+      expect('${browser.value.uri}', link, reason: path);
+      expect(incidents.queries.skip(before), [query], reason: 'same choices');
+
+      // Back shows the received spelling and the same list again.
+      await browseTo(tester, browser, path);
+      expect(browser.value.uri, Uri.parse(path));
+      expect(incidents.queries.skip(before), [query], reason: 'same choices');
+      await browseTo(tester, browser, '/incidents?group=other');
+      expect(textFocused(tester, badLink), isTrue, reason: path);
+      expect(find.byType(IncidentListPage), findsNothing);
+      await browseTo(tester, browser, path);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(incidents.queries.last, query, reason: path);
+    }
+  });
+
   test('SG1 The server and the console read text and times alike', () {
     final cases =
         jsonDecode(
@@ -2758,7 +2830,7 @@ void main() {
 
     // From here to a link that cannot be read at all, its heading gets focus.
     await browseTo(tester, browser, path);
-    await browseTo(tester, browser, '/incidents?group=team');
+    await browseTo(tester, browser, '/incidents?group=other');
     await tester.pumpAndSettle();
     expect(textFocused(tester, badLink), isTrue);
   });
@@ -2913,6 +2985,116 @@ void main() {
     expect(browser.value.uri, Uri.parse('/incidents?q=late'));
   });
 
+  testWidgets('SG18-G Recovery and replacement', (tester) async {
+    await useRealFont(tester);
+    ConsoleIncidentView of(String id, String? team, String? name) =>
+        incident(id).copyWith(teamKey: team, teamName: name);
+    final rest = [
+      of('1041', 'net', 'Network'),
+      of('1039', null, null),
+      of('1037', null, null),
+    ];
+    ConsoleIncidentSnapshot answer(
+      List<ConsoleIncidentView> rows, {
+      String stamp = 'a',
+    }) => window(
+      rows,
+      matchedOpen: rows.length,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {for (final row in rows) row.id: 1},
+      stamp: stamp,
+    );
+    final all = answer([of('1042', 'storage', 'Storage'), ...rest]);
+    incidents.initial = all;
+    const path = '/incidents?group=team';
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+    final headings = find.byType(IncidentGroupHeading);
+    expect(headings, findsNWidgets(3));
+    Future<void> disconnect() async {
+      for (final list in [alerts.streams, incidents.streams]) {
+        list.last.addError(TimeoutException('transport gone'));
+      }
+      await settle(tester);
+      expect(find.text('Offline'), findsOneWidget);
+    }
+
+    // Unchanged choices keep the headings until the answer after the check.
+    await disconnect();
+    expect(headings, findsNWidgets(3));
+    await retryAfter(tester, 1);
+    expect(find.text('Live'), findsOneWidget);
+    expect(headings, findsNWidgets(3));
+
+    // Another choice clears them at once and reads only after the check.
+    await disconnect();
+    var reads = incidents.queries.length;
+    for (final index in [2, 3]) {
+      await tapOn(tester, find.bySemanticsLabel(RegExp('^Group: ')));
+      await tapOn(tester, find.byType(MenuItemButton).at(index));
+      expect(headings, findsNothing);
+    }
+    expect('${browser!.value.uri}', '/incidents?group=owner');
+    expect(incidents.queries.length, reads);
+    await retryAfter(tester, 1);
+    expect(incidents.queries.skip(reads).toSet(), {choices(group: .owner)});
+    expect(find.text('Live'), findsOneWidget);
+
+    // Other rights drop names, drafts, selection and focus before the reload.
+    await browseTo(tester, browser, path);
+    await tester.pumpAndSettle();
+    await enter(tester, 'Search incidents', 'draft');
+    await tapOn(tester, find.byKey(const ValueKey('incident-1042')));
+    final storage = find.textContaining('Storage', findRichText: true);
+    expect(storage, findsOneWidget);
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion).first)
+        .selectAll();
+    await tester.pumpAndSettle();
+    final fresh = Completer<ConsoleIncidentSnapshot>();
+    incidents
+      ..initial = answer(rest, stamp: 'b')
+      ..nextSnapshot = () => fresh.future;
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    await check(tester, 'incidents');
+    expect(headings, findsNothing);
+    expect(storage, findsNothing);
+    expect(find.byType(IncidentRow), findsNothing);
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    fresh.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final row in tester.widgetList<IncidentRow>(
+          find.byType(IncidentRow),
+        ))
+          row.row.id,
+      ],
+      ['1041', '1039', '1037'],
+    );
+    expect('${browser.value.uri}', path);
+    expect(incidents.queries.last, choices(group: .team));
+
+    // A late answer after signing out shows nothing, also through history.
+    incidents.nextSnapshot = null;
+    final late = Completer<ConsoleIncidentSnapshot>();
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Group: ')));
+    incidents.nextSnapshot = () => late.future;
+    await tapOn(tester, find.byType(MenuItemButton).at(2));
+    reads = incidents.queries.length;
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    late.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect('${browser.value.uri}', '/incidents?group=rule');
+    await browseTo(tester, browser, path);
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect(headings, findsNothing);
+    expect(incidents.queries.length, reads);
+  });
+
   testWidgets('SG12 Draft, submit and clear', (tester) async {
     await useRealFont(tester);
     incidents.initial = window(
@@ -3053,6 +3235,156 @@ void main() {
     await tapOn(tester, openingButton());
     expect(typed(tester, 'From'), isEmpty);
     expectStatus(null);
+  });
+
+  testWidgets('SG12-G Choose and clear', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      hiddenOpen: 2,
+      hiddenResolved: 1,
+      reasons: {},
+      groupCounts: {'1': 1},
+    );
+    Finder button(String name) => find.bySemanticsLabel(RegExp('^$name: '));
+    Finder shown(String name, String value) =>
+        find.bySemanticsLabel('$name: $value');
+    final hidden = find.textContaining("rule's threshold");
+    const pasted = '2026-12-30T13:05:00.123Z';
+    const path = '/incidents?sort=new&q=full&from=$pasted';
+    final reports = recordHistory(tester, path);
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+    incidents.details.add(() async => members([member('10')]));
+    await tapOn(tester, find.byKey(const ValueKey('incident-1')));
+    expect(find.text('Alert on node'), findsOneWidget);
+    await enter(tester, 'Search incidents', 'db');
+    await tapOn(tester, openingButton());
+    await enter(tester, 'Before', '14:10');
+    reports.clear();
+    var reads = incidents.queries.length;
+
+    // The menu takes the place of the box. Both drafts wait on.
+    await tapOn(tester, button('Group'));
+    expect(spokenField('Before'), findsNothing);
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    final chosen = choices(
+      sort: .newest,
+      q: 'full',
+      from: pasted,
+      group: .team,
+    );
+    expect(incidents.queries.skip(reads), [chosen]);
+    expect(reports.where((report) => !report.$2), hasLength(1));
+    expect(
+      browser!.value.uri.queryParameters,
+      {'sort': 'new', 'q': 'full', 'from': pasted, 'group': 'team'},
+    );
+    expect(find.text('Alert on node'), findsNothing);
+    expect(typed(tester, 'Search incidents'), 'db');
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'Before'), endsWith('14:10'));
+    expect(
+      find.textContaining('not applied yet', findRichText: true),
+      findsOneWidget,
+    );
+
+    // The same choice again is no work.
+    await tapOn(tester, button('Group'));
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    expect(incidents.queries.length, reads + 1);
+    expect(reports.where((report) => !report.$2), hasLength(1));
+
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(sort: .newest, group: .team));
+    expect('${browser.value.uri}', '/incidents?sort=new&group=team');
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    expect(signInButton('Clear filters'), findsNothing);
+    expect(hidden, findsNWidgets(2));
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'Before'), isEmpty);
+
+    // Ended incidents have neither choice. Both come back unchanged.
+    await tapOn(tester, button('Status'));
+    await tapOn(tester, find.byType(MenuItemButton).at(2));
+    expect('${browser.value.uri}', '/incidents?st=ended&sort=new&group=team');
+    expect(find.text('Ordered by last change'), findsOneWidget);
+    expect(button('Group'), findsNothing);
+    expect(button('Order'), findsNothing);
+    await tapOn(tester, button('Status'));
+    await tapOn(tester, find.byType(MenuItemButton).at(0));
+    expect('${browser.value.uri}', '/incidents?sort=new&group=team');
+    expect(shown('Group', 'By team'), findsOneWidget);
+    expect(shown('Order', 'Newest first'), findsOneWidget);
+
+    // A wrong time locks the group until it is corrected.
+    await browseTo(tester, browser, '/incidents?from=soon&group=team');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(shown('Group', 'By team')),
+      isSemantics(hasEnabledState: true, isEnabled: false),
+    );
+    await enter(tester, 'From', '14:05');
+    await press(tester, 'Apply');
+    await tester.pumpAndSettle();
+    await tapOn(tester, button('Group'));
+    await tapOn(tester, find.byType(MenuItemButton).at(0));
+    expect(incidents.queries.last, choices(from: '2026-12-30T13:05:00Z'));
+
+    // Filters says what Clear keeps, and stays open after it.
+    tester.view.physicalSize = const Size(390, 900);
+    final filters = find.bySemanticsLabel(RegExp('^Filters'));
+    for (final (terms, note) in [
+      ('', null),
+      ('&group=team', 'Keeps the group'),
+      ('&sort=new', 'Keeps the order'),
+      ('&sort=new&group=team', 'Keeps order and group'),
+      ('&sort=new&group=team&st=ended', null),
+    ]) {
+      await browseTo(tester, browser, '/incidents?q=full$terms');
+      await tester.pumpAndSettle();
+      if (button('Status').evaluate().isEmpty) await tapOn(tester, filters);
+      final notes = find.textContaining(RegExp('^Keeps '));
+      expect(notes, note == null ? findsNothing : findsOneWidget);
+      if (note != null) expect(find.text(note), findsOneWidget);
+      await press(tester, 'Clear filters');
+      await tester.pumpAndSettle();
+      expect(notes, findsNothing);
+      expect(signInButton('Clear filters'), findsNothing);
+      expect(
+        tester.getSemantics(shown('Status', 'Open and ended')),
+        isSemantics(isFocused: true),
+        reason: terms,
+      );
+    }
+
+    // From the list, a closed Filters takes the focus.
+    reads = incidents.queries.length;
+    final found = incidents.initial;
+    incidents.initial = window(
+      [],
+      open: 1,
+      matchedOpen: 0,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {},
+    );
+    await browseTo(tester, browser, '/incidents?q=none&group=team');
+    await tester.pumpAndSettle();
+    if (button('Status').evaluate().isNotEmpty) await tapOn(tester, filters);
+    incidents.initial = found;
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.skip(reads), [
+      choices(q: 'none', group: .team),
+      choices(group: .team),
+    ]);
+    expect(tester.getSemantics(filters), isSemantics(isFocused: true));
+    semantics.dispose();
   });
 
   testWidgets('SG12 a click reaches the field under its open note', (
@@ -3341,8 +3673,12 @@ void main() {
       'q=${'a' * 129}',
       'q=a&%71=b',
       'q=a&q=%FF',
+      'group',
       'group=',
-      'group=team',
+      'group=Team',
+      'group=team&group=team',
+      'group=rule&%67roup=owner',
+      'group=other&from=yesterday',
       'from=2026-12-30&from=2026-12-31',
       'from=yesterday&team=storage',
     ]) {

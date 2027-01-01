@@ -585,7 +585,8 @@ final class IncidentFeedController extends ChangeNotifier {
     final searched =
         query.q != null || query.from != null || query.until != null;
     if ((counted || query == defaultIncidentQuery) &&
-        (result.summaryMatches != null || !searched)) {
+        (result.summaryMatches != null || !searched) &&
+        (result.groupCounts != null || query.group == null)) {
       return true;
     }
     // A server without the query answered with its own list.

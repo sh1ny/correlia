@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
@@ -39,16 +40,19 @@ final class IncidentListPage extends StatefulWidget {
   State<IncidentListPage> createState() => _IncidentListPageState();
 }
 
+/// The section and the group of a row. A row outside the open section, and
+/// every row without grouping, has no key. An open one without a team or an
+/// owner has none either.
+typedef _Place = ({bool open, String? key});
+
 final class _Placed {
-  _Placed(this.row)
-    : open = row.status == 'open',
-      sharedValues = grouping(row, expanded: false),
+  _Placed(this.row, this.place)
+    : sharedValues = grouping(row, expanded: false),
       key = GlobalKey(),
       focus = FocusNode(skipTraversal: true),
       freshBatch = 0;
-  _Placed.withFocus(this.row, _Placed old)
-    : open = row.status == 'open',
-      sharedValues = old.sharedValues,
+  _Placed.withFocus(this.row, this.place, _Placed old)
+    : sharedValues = old.sharedValues,
       key = old.key,
       focus = old.focus,
       height = old.height,
@@ -56,7 +60,7 @@ final class _Placed {
       tintUntil = old.tintUntil,
       freshBatch = old.freshBatch;
   ConsoleIncidentView row;
-  final bool open;
+  final _Place place;
   final String sharedValues;
   final GlobalKey key;
   final FocusNode focus;
@@ -69,6 +73,8 @@ final class _Placed {
   /// Whether the search found only a current alert, or else a past one. Null
   /// when it found something in the row.
   bool? inCurrentAlert;
+
+  bool get open => place.open;
 }
 
 final class _IncidentListPageState extends State<IncidentListPage> {
@@ -98,6 +104,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   DateTime? _lastSpeech;
   String? _spoken;
   String? _pendingSpeech;
+
+  /// What to say before [_pendingSpeech] about incidents that are still frozen.
+  final _pendingFreezes = <String, String>{};
   String? _waitingSpeech;
   String? _lastFocus;
   Timer? _pointerTimer;
@@ -164,7 +173,32 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   ConsoleIncidentQuery get _query => _controller.query ?? defaultIncidentQuery;
   bool get _filtered =>
-      _query != defaultIncidentQuery.copyWith(sort: _query.sort);
+      _query !=
+      defaultIncidentQuery.copyWith(sort: _query.sort, group: _query.group);
+
+  _Place _place(ConsoleIncidentView row) {
+    final open = row.status == 'open';
+    return (
+      open: open,
+      key: open
+          ? switch (_query.group) {
+              null => null,
+              .team => row.teamKey,
+              .rule => row.ruleId,
+              .owner => row.owner,
+            }
+          : null,
+    );
+  }
+
+  /// The rows of [latest] with each group at the place of its first row.
+  List<ConsoleIncidentView> _arranged(ConsoleIncidentSnapshot latest) {
+    final groups = <_Place, List<ConsoleIncidentView>>{};
+    for (final row in latest.rows) {
+      groups.putIfAbsent(_place(row), () => []).add(row);
+    }
+    return [for (final rows in groups.values) ...rows];
+  }
 
   bool _keyboardInput(KeyEvent event) {
     if (event is KeyDownEvent && !_keyboardFocus) {
@@ -239,11 +273,14 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             placed.frozen = true;
             _speak(
               'Incident ${placed.row.id} is no longer in this list. Its details stay as they were at ${consoleClock(panel!.frozenAt!)}.',
+              frozenId: placed.row.id,
             );
           }
-          // A row that waits to leave still shows what became of it.
-          if (_controller.updatedRow(placed.row.id) case final update?
-              when panel == null) {
+          if (panel != null) continue;
+          // A row that waits to leave still shows what became of it. Nothing
+          // says any more why the search would find it.
+          placed.inCurrentAlert = null;
+          if (_controller.updatedRow(placed.row.id) case final update?) {
             changed |= _refreshRow(placed, update);
           }
           continue;
@@ -305,26 +342,27 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       left.ruleState != right.ruleState;
 
   void _calculate(ConsoleIncidentSnapshot latest) {
+    final arranged = _arranged(latest);
     _new = [
-      for (final row in latest.rows)
+      for (final row in arranged)
         if (!_placed.containsKey(row.id)) row,
     ];
     final retained = <String, int>{};
     _leaving = 0;
-    var sectionMoves = 0;
+    var placeMoves = 0;
     for (final local in _order) {
       final id = local.row.id;
       final canonical = _controller.currentRow(id);
       if (canonical == null) {
         if (_controller.panel(id) == null) _leaving++;
-      } else if ((canonical.status == 'open') != local.open) {
-        sectionMoves++;
+      } else if (_place(canonical) != local.place) {
+        placeMoves++;
       } else {
         retained[id] = retained.length;
       }
     }
     final increasing = <int>[];
-    for (final row in latest.rows) {
+    for (final row in arranged) {
       final place = retained[row.id];
       if (place == null) continue;
       var low = 0, high = increasing.length;
@@ -342,7 +380,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         increasing[low] = place;
       }
     }
-    _moved = sectionMoves + retained.length - increasing.length;
+    _moved = placeMoves + retained.length - increasing.length;
     _openDebut = !_hiddenOpen && _hidden(latest, open: true) > 0;
   }
 
@@ -373,6 +411,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _lastSpeech = null;
     _spoken = null;
     _pendingSpeech = null;
+    _pendingFreezes.clear();
     _waitingSpeech = null;
   }
 
@@ -403,15 +442,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     final initial = _placed.isEmpty && _batch == 0;
     _batch++;
     final next = <String, _Placed>{};
-    final live = <_Placed>[];
-    var openEnd = 0;
+    // The open groups in their order, then the ended rows.
+    final blocks = <List<_Placed>>[];
+    final byPlace = <_Place, List<_Placed>>{};
     for (final row in latest.rows) {
+      final place = _place(row);
       final old = _placed[row.id];
       final item = old == null
-          ? _Placed(row)
-          : old.open == (row.status == 'open')
+          ? _Placed(row, place)
+          : old.place == place
           ? old
-          : _move(old, row);
+          : _Placed.withFocus(row, place, old);
       item
         ..row = row
         ..inCurrentAlert = latest.summaryMatches?[row.id];
@@ -420,22 +461,35 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         item.freshBatch = _batch;
       }
       next[row.id] = item;
-      live.add(item);
-      if (item.open) openEnd++;
+      byPlace
+          .putIfAbsent(place, () {
+            blocks.add([]);
+            return blocks.last;
+          })
+          .add(item);
     }
-    for (var i = 0; i < _order.length; i++) {
-      final local = _order[i];
-      if (!next.containsKey(local.row.id) &&
-          _controller.panel(local.row.id) != null) {
-        // Frozen rows keep their section even if it shrinks or grows.
-        live.insert(
-          local.open ? i.clamp(0, openEnd) : i.clamp(openEnd, live.length),
-          local,
-        );
-        if (local.open) openEnd++;
-        next[local.row.id] = local;
+    final slots = <_Place, int>{};
+    for (final local in _order) {
+      final slot = slots.update(local.place, (n) => n + 1, ifAbsent: () => 0);
+      if (next.containsKey(local.row.id) ||
+          _controller.panel(local.row.id) == null) {
+        continue;
       }
+      // Frozen rows keep their place in their group even if it shrinks or
+      // grows. A group with nothing else keeps its place among the groups.
+      final block = byPlace.putIfAbsent(local.place, () {
+        final groups = blocks.where((rows) => rows.first.open).length;
+        final alone = <_Placed>[];
+        blocks.insert(
+          local.open ? (slots.length - 1).clamp(0, groups) : blocks.length,
+          alone,
+        );
+        return alone;
+      });
+      block.insert(slot.clamp(0, block.length), local);
+      next[local.row.id] = local;
     }
+    final live = [for (final block in blocks) ...block];
     final retired = [
       for (final entry in _placed.entries)
         if (!next.containsKey(entry.key)) entry.value,
@@ -480,9 +534,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     }
     _armPaintTimer();
   }
-
-  _Placed _move(_Placed old, ConsoleIncidentView row) =>
-      _Placed.withFocus(row, old);
 
   void _focus(String id, {bool scroll = true}) {
     final item = _placed[id];
@@ -668,7 +719,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     if (text == _pendingSpeech) _pendingSpeech = null;
   }
 
-  void _speak(String text) {
+  /// Announces [text], at most once in ten seconds. A later text replaces one
+  /// that still waits, except about the frozen incident [frozenId].
+  void _speak(String text, {String? frozenId}) {
     if (text.isEmpty) return;
     final now = _controller.clock();
     final elapsed = _lastSpeech == null
@@ -680,14 +733,25 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _pendingSpeech = null;
       return;
     }
-    _pendingSpeech = text;
+    if (frozenId != null) {
+      _pendingFreezes[frozenId] = text;
+    } else {
+      _pendingSpeech = text;
+    }
     if (_speechTimer?.isActive ?? false) return;
     _speechTimer = _controller.schedule(
       const Duration(seconds: 10) - elapsed,
       () {
-        if (!mounted || _pendingSpeech == null) return;
+        if (!mounted) return;
+        final texts = [
+          for (final MapEntry(key: id, value: text) in _pendingFreezes.entries)
+            if (_controller.panel(id)?.frozenAt != null) text,
+          ?_pendingSpeech,
+        ];
+        _pendingFreezes.clear();
+        if (texts.isEmpty) return;
         setState(() {
-          _spoken = _pendingSpeech;
+          _spoken = texts.join(' ');
           _lastSpeech = _controller.clock();
           _pendingSpeech = null;
         });
@@ -761,6 +825,74 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     ].join(', ');
   }
 
+  /// Whether no open incident of some group is in [view]. Only full counts of
+  /// every group in it can show that.
+  bool _lacksGroup(ConsoleIncidentSnapshot view) {
+    final sizes = {
+      for (final row in view.rows)
+        if (row.status == 'open') _place(row): view.groupCounts?[row.id],
+    };
+    var known = 0;
+    for (final size in sizes.values) {
+      if (size == null) return false;
+      known += size;
+    }
+    return known < _matched(view, open: true);
+  }
+
+  /// What the headings of the open groups on screen say, by their key.
+  Map<String?, IncidentGroup> _groups(
+    ConsoleIncidentGroup by,
+    ConsoleIncidentSnapshot latest,
+  ) {
+    final painted = <String?, Set<String>>{};
+    for (final placed in _order) {
+      if (placed.open) (painted[placed.place.key] ??= {}).add(placed.row.id);
+    }
+    final returned = <String?, Set<String>>{};
+    for (final row in latest.rows) {
+      final (:open, :key) = _place(row);
+      if (open) (returned[key] ??= {}).add(row.id);
+    }
+    // The newest row of a group knows its name best.
+    final known = <String?, ConsoleIncidentView>{};
+    for (final row in [
+      for (final placed in _order) placed.row,
+      for (final placed in _order) ?_controller.updatedRow(placed.row.id),
+      ...latest.rows,
+    ]) {
+      known[switch (by) {
+            .team => row.teamKey,
+            .rule => row.ruleId,
+            .owner => row.owner,
+          }] =
+          row;
+    }
+    final names = {
+      for (final key in painted.keys)
+        key: by == .team ? known[key]?.teamName ?? key : key,
+    };
+    return {
+      for (final MapEntry(:key, value: ids) in painted.entries)
+        key: IncidentGroup(
+          by: by,
+          name: names[key],
+          key:
+              by == .team &&
+                  key != null &&
+                  (names[key] == IncidentGroup.noTeam ||
+                      names.values.where((n) => n == names[key]).length > 1)
+              ? key
+              : null,
+          removed: by == .owner && (known[key]?.ownerRemoved ?? false),
+          shown: ids.length,
+          total: setEquals(ids, returned[key])
+              ? (latest.groupCounts?[ids.first])
+              : null,
+        ),
+    };
+  }
+
   bool _hasRows(bool open) => _order.any(
     (row) => row.open == open && _controller.currentRow(row.row.id) != null,
   );
@@ -798,6 +930,14 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           snapshot == null &&
           !firstError &&
           _controller.phase != ConsolePhase.denied;
+      final grouping = _query.group;
+      final lacksGroup =
+          omittedOpen > 0 &&
+              grouping != null &&
+              snapshot != null &&
+              _lacksGroup(snapshot)
+          ? ' At least one group is missing.'
+          : '';
       final slivers = <Widget>[];
       if (snapshot == null) {
         if (firstError) {
@@ -889,9 +1029,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 width: width,
                 text: open ? 'Open' : 'Resolved and closed',
                 count: count,
-                remark: !open && severity != .any
-                    ? 'matched by peak severity'
-                    : null,
+                remark: open
+                    ? grouping == null
+                          ? null
+                          : '${switch (_query.sort) {
+                              .severity => 'most severe first',
+                              .newest => 'newest first',
+                              .changed => 'last change first',
+                            }} within each group'
+                    : severity == .any
+                    ? null
+                    : 'matched by peak severity',
               ),
             ),
           );
@@ -902,12 +1050,27 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               ),
             );
           }
+          final groups = open && grouping != null
+              ? _groups(grouping, snapshot)
+              : const <String?, IncidentGroup>{};
+          _Place? above;
           for (final placed in rows) {
             final id = placed.row.id;
+            final group = groups[placed.place.key];
+            if (group != null && placed.place != above) {
+              slivers.add(
+                SliverToBoxAdapter(
+                  key: ValueKey(placed.place),
+                  child: IncidentGroupHeading(width: width, group: group),
+                ),
+              );
+            }
+            above = placed.place;
             final panel = _controller.panel(id);
             Widget row() => IncidentRow(
               width: width,
               row: placed.row,
+              group: group,
               values: placed.sharedValues,
               inCurrentAlert: placed.inCurrentAlert,
               distinguishNamespace:
@@ -1014,11 +1177,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               SliverToBoxAdapter(
                 child: _line(
                   width,
-                  omittedIncidents(
+                  '${omittedIncidents(
                     omittedOpen,
                     omittedEnded,
                     filtered: _filtered,
-                  ),
+                  )}$lacksGroup',
                 ),
               ),
             );
@@ -1044,7 +1207,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               '${consoleCount(shown)} of ${consoleCount(shown + omittedOpen + omittedEnded)} ${matching}incidents shown.',
               if (only != .ended && omittedOpen == 0)
                 'All ${matching}open ones are included.',
-              missingIncidents(omittedOpen, omittedEnded),
+              '${missingIncidents(omittedOpen, omittedEnded)}$lacksGroup',
             ].join(' ')
           : _filtered
           ? 'Filtered: ${_totals(snapshot)}'

@@ -221,10 +221,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get orderOfEnded => 'Ordered by last change';
 
   @override
+  String get groupChoice => 'Group';
+
+  @override
+  String get groupNone => 'Not grouped';
+
+  @override
+  String get groupTeam => 'By team';
+
+  @override
+  String get groupRule => 'By rule';
+
+  @override
+  String get groupOwner => 'By owner';
+
+  @override
+  String get groupNote =>
+      'Groups open incidents. The group of the incident that comes first in the chosen order is at the top.';
+
+  @override
   String get clearFilters => 'Clear filters';
 
   @override
   String get keepsOrder => 'Keeps the order';
+
+  @override
+  String get keepsGroup => 'Keeps the group';
+
+  @override
+  String get keepsBoth => 'Keeps order and group';
 
   @override
   String filters(int count) {

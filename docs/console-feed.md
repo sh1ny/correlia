@@ -220,21 +220,30 @@ displayed members. A related incident number links to that incident only if
 it is in the current list.
 
 Above the list you choose which incidents it shows and in which order. A list narrower than
-680 px keeps the three choices behind **Filters**. That width grows with the text size of the browser.
+680 px keeps the four choices behind **Filters**. That width grows with the text size of the browser.
 
 | Choice | Values |
 |---|---|
 | Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
 | Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
 | Order | **Most severe first**, **Newest first**, **Last change first** |
+| Group | **Not grouped**, **By team**, **By rule**, **By owner** |
 
 - A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
-  status and severity and keeps the order.
+  status, severity, search and opening time and keeps the order and the group.
 - Severity compares the current severity of an open incident and the peak severity of an ended one, so
   a resolved incident can match **Critical only** although its row now shows no severity.
   Unknown counts as below warning.
 - The order applies to open incidents. Ended ones follow them, last change first.
-- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new`. You can
+- A group puts open incidents with the same team, rule or owner together under a heading. The group with
+  the first incident in the chosen order comes first. Inside a group the order stays as chosen. Ended incidents
+  follow without headings.
+- The number in a heading counts every open incident of the group that matches. "2 of 4 shown" means
+  that the other two are behind the limit of 500. If a whole group is behind it, the last line says "At
+  least one group is missing."
+- If two teams have the same name, their headings also show the team key. Incidents without a team
+  come under **No team** and those without an owner under **Not acknowledged**.
+- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new&group=team`. You can
   bookmark or send it. Everyone who opens it sees only the incidents they may read. If the console does not
   understand an address, it shows no incidents and offers **Show all incidents**.
 - Incidents and Alerts have separate filters. The numbers in the navigation count everything you may
@@ -428,7 +437,30 @@ incidents of error and above, newest first:
   an older server shows an error for a search and never the unfiltered rows. If you go back to an
   older version, take the three fields out of saved calls and links. An older console refuses a
   link that has them. The search stores nothing and changes no table.
-- Rights apply before the search, so a match, a count or an error never tells about an incident or
+- `group` is optional too: `team`, `rule` or `owner`. It adds counts and team names and changes
+  nothing else. The incidents, their order, the limit and the totals stay the same.
+
+  ```json
+  {"query": {"status": "open", "severity": "error", "sort": "newest", "group": "team"}}
+  ```
+
+- `groupCounts` maps the number of each open incident in the window to the size of its group.
+  The size counts every open match in that group, also those behind the limit of 500. Incidents
+  without a team form one group, and so do those without an owner. Two people with the same displayed address count as one owner.
+  Ended incidents and updates outside the window are not in the map. The server always sends the
+  map for a grouped query, also when it is empty.
+  Counting reads every match, so a grouped read costs a little more. On one test machine with 25,000
+  incidents and a million alert links, it added at most about 50 ms to one call. That is not a promise.
+- With `group: team`, each incident of a team carries `teamKey` and `teamName`, also in updates and also
+  when it has ended. The key tells two teams with one name apart. Other queries leave both fields out.
+- If you sent `group` and the answer has no `groupCounts`, the server is older and ignored it. Do not use
+  that answer.
+- To upgrade, replace all servers first, then reload open consoles. While old and new servers answer
+  side by side, a grouped list can change between results and an error, but it never shows without its groups.
+  **Not grouped** works at once. To go back, restore and reload the earlier console before the servers.
+  Grouped links show "This link does not work" until you upgrade again. Grouping stores
+  nothing and changes no table.
+- Rights apply before the search and before groups are counted, so a match, a count or an error never tells about an incident or
   alert the person cannot read. The text itself has less protection. In the console it is part of
   the address, so it stays in the browser history and in every shared link. A server or proxy that
   logs addresses also logs the text. Do not search for secrets.

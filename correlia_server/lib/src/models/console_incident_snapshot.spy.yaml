@@ -16,3 +16,6 @@ fields:
   ### True for a current alert and false for a past one. Null from an older
   ### server, which ignores the text and the opening times of a query.
   summaryMatches: Map<String, bool>?
+  ### How many open matches the group of a returned open incident has, by
+  ### incident number. Null without grouping and from an older server.
+  groupCounts: Map<String, int>?

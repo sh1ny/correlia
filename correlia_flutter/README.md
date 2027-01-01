@@ -14,10 +14,12 @@ The address says which incidents the list shows, so you can bookmark it or send 
 | `q` | text of 1 to 128 characters | no search |
 | `from` | the first opening time, for example `2026-12-30T14:10:00+01:00` | no earliest time |
 | `until` | the opening time that ends the range and is not in it | no latest time |
+| `group` | `none`, `team`, `rule`, `owner` | not grouped |
 
 For example, `/incidents?st=open&severity=error&sort=new` shows open incidents of error and
 above, newest first. `sort` orders open incidents only. Ended ones always have the last change
-first.
+first. `/incidents?st=open&group=team` shows open incidents by team. `group` applies to open
+incidents only.
 
 `from` and `until` need seconds and `Z` or an offset. Write a plus sign as `%2B`, because a
 plain `+` in an address means a space. The console writes these times in UTC, so a link means the same moment

@@ -1,0 +1,10 @@
+### What the open incidents of a list are grouped by.
+enum: ConsoleIncidentGroup
+serialized: byName
+values:
+  ### The team that the incident belongs to.
+  - team
+  ### The rule that opened the incident.
+  - rule
+  ### The person who acknowledged the incident, as displayed.
+  - owner

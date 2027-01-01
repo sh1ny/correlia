@@ -576,12 +576,14 @@ void main() {
     int open = 4,
     String stamp = 'a',
     Map<String, bool>? reasons,
+    Map<String, int>? groups,
   }) => window(
     rows,
     open: open,
     matchedOpen: rows.length,
     matchedEnded: 0,
     reasons: reasons,
+    groupCounts: groups,
     stamp: stamp,
   );
   String? shown() => controller.window?.rows.map((r) => r.id).join(' ');
@@ -995,32 +997,110 @@ void main() {
     }
   });
 
-  test('SG11 Quiet and saturated searches', () async {
-    api.initial = matches([incident('1')], reasons: {'1': true});
-    controller.show(disk);
+  test('SG10-G Mixed responses', () async {
+    var accept = true;
+    controller.dispose();
+    controller = IncidentFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+      nextInt: draw,
+      accepts: (_) => accept,
+    );
+    // It ignores the group but knows everything that came before it.
+    final old = matches([incident('1')], open: 1, reasons: {});
+    final fresh = matches([incident('2')], reasons: {}, groups: {'team': 1});
+    api.initial = old;
     await controller.start();
-    int active() => timers.timers.where((t) => t.isActive).length;
-    final waiting = active();
-    for (var check = 1; check <= 2; check++) {
+    for (final query in [
+      defaultIncidentQuery.copyWith(group: .team),
+      disk.copyWith(group: .rule),
+      disk.copyWith(status: .ended, group: .owner),
+    ]) {
+      for (final answer in [old, matches([], open: 1, reasons: {})]) {
+        api.nextSnapshot = () async => answer;
+        controller.show(query);
+        await flush();
+        expect(
+          (controller.phase, shown(), controller.openTotal),
+          (ConsolePhase.error, null, 1),
+        );
+        // A change of access comes before the missing evidence.
+        accept = false;
+        controller.show(defaultIncidentQuery);
+        controller.show(query);
+        await flush();
+        expect((controller.phase, shown()), (ConsolePhase.live, null));
+        accept = true;
+        controller.show(defaultIncidentQuery);
+      }
+
+      // An empty map is an answer: the list has no open incident.
+      api.nextSnapshot = () async => matches([], reasons: {}, groups: {});
+      controller.show(query);
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, ''));
+
+      controller.show(defaultIncidentQuery);
+      api.nextSnapshot = () async => fresh;
+      controller.show(query);
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      final read = controller.lastRead;
+      now = now.add(const Duration(seconds: 1));
+      api.pages.add(() async => changes(old, updates: [incident('3')]));
+      await controller.pull();
+      expect(
+        (controller.phase, shown(), controller.openTotal, controller.lastRead),
+        (ConsolePhase.error, '2', 4, read),
+      );
+      expect(controller.updatedRow('3'), isNull);
       timers.fireSafety();
       await flush();
-      expect((api.feeds.length, active()), (check, waiting));
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      expect(api.queries.reversed.take(3).toSet(), {query});
+      api.nextSnapshot = () async => old;
+      controller.show(defaultIncidentQuery);
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '1'));
     }
-
-    // Two refused checks keep the rows, the query and one retry.
-    api.pages.addAll([() async => refuse(), () async => refuse()]);
-    timers.fireSafety();
-    await flush();
-    timers.fireLatest();
-    await flush();
-    expect((controller.phase, shown()), (ConsolePhase.live, '1'));
-    expect((api.feeds.length, active()), (4, waiting + 1));
-    timers.fireLatest();
-    await flush();
-    expect((api.feeds.length, active()), (5, waiting));
-    expect(api.queries.toSet(), {disk});
-    expect((api.streams.length, api.snapshots), (1, 1));
   });
+
+  for (final (name, query) in [
+    ('SG11 Quiet and saturated searches', disk),
+    ('SG11-G Quiet and busy grouped reads', disk.copyWith(group: .owner)),
+  ]) {
+    test(name, () async {
+      api.initial = matches(
+        [incident('1')],
+        reasons: {'1': true},
+        groups: query.group == null ? null : {'': 1},
+      );
+      controller.show(query);
+      await controller.start();
+      int active() => timers.timers.where((t) => t.isActive).length;
+      final waiting = active();
+      for (var check = 1; check <= 2; check++) {
+        timers.fireSafety();
+        await flush();
+        expect((api.feeds.length, active()), (check, waiting));
+      }
+
+      // Two refused checks keep the rows, the query and one retry.
+      api.pages.addAll([() async => refuse(), () async => refuse()]);
+      timers.fireSafety();
+      await flush();
+      timers.fireLatest();
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+      expect((api.feeds.length, active()), (4, waiting + 1));
+      timers.fireLatest();
+      await flush();
+      expect((api.feeds.length, active()), (5, waiting));
+      expect(api.queries.toSet(), {query});
+      expect((api.streams.length, api.snapshots), (1, 1));
+    });
+  }
 
   test('SG18 Busy, offline and lost access', () async {
     api.initial = matches([incident('1')], reasons: {});
@@ -1077,6 +1157,63 @@ void main() {
       expect((controller.phase, shown()), (ConsolePhase.live, '1'));
       expect((controller.openTotal, api.queries.last), (4, disk));
     }
+  });
+
+  test('SG18-G Recovery and replacement', () async {
+    final grouped = disk.copyWith(group: .team);
+    final answer = matches([incident('1')], reasons: {}, groups: {'team': 1});
+    api.initial = answer;
+    controller.show(grouped);
+    await controller.start();
+    for (final other in <ConsoleIncidentGroup?>[null, .rule, .owner]) {
+      for (final error in [null, 'invalid_q', 'console_read_busy']) {
+        final reason = '$other $error';
+        final late = Completer<ConsoleIncidentFeed>();
+        api.pages.add(() => late.future);
+        unawaited(controller.pull());
+        await flush();
+        controller
+          ..show(grouped.copyWith(group: other))
+          ..show(grouped);
+        error == null
+            ? late.complete(
+                changes(
+                  matches(
+                    [incident('9')],
+                    open: 9,
+                    reasons: {},
+                    groups: {'team': 9},
+                  ),
+                ),
+              )
+            : late.completeError(IncidentConsoleException(code: error));
+        await flush();
+        expect(
+          (controller.phase, shown(), controller.openTotal),
+          (ConsolePhase.live, '1', 4),
+          reason: reason,
+        );
+        expect(controller.window?.groupCounts, {'team': 1}, reason: reason);
+        expect(api.queries.last, grouped, reason: reason);
+      }
+    }
+
+    // Offline, only the last choice counts, and its first answer replaces all.
+    final reads = api.queries.length;
+    api.nextSnapshot = () async => throw lostReply;
+    controller.show(grouped.copyWith(group: .rule));
+    await flush();
+    expect((controller.phase, shown()), (ConsolePhase.offline, null));
+    controller.show(grouped.copyWith(group: .owner));
+    api.nextSnapshot = () async =>
+        matches([incident('2')], reasons: {}, groups: {'': 1});
+    timers.fireLatest();
+    await flush();
+    expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+    expect(api.queries.skip(reads).toSet(), {
+      grouped.copyWith(group: .rule),
+      grouped.copyWith(group: .owner),
+    });
   });
 
   test('SR5 Signals during a busy member read', () async {

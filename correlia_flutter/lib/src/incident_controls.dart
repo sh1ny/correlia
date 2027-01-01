@@ -22,7 +22,10 @@ const _stackedWidth = 300.0;
 /// The narrowest search field, at normal text size, beside a whole range.
 const _searchWidth = 176.0;
 
-/// Chooses which incidents the list shows and in which order.
+/// The value of the group menu without a group.
+const _notGrouped = 'none';
+
+/// Chooses which incidents the list shows, in which order and groups.
 ///
 /// Menus apply at once. Text and opening times wait for their button. A
 /// narrow list keeps all but the text behind Filters.
@@ -65,6 +68,7 @@ final class IncidentControlsState extends State<IncidentControls> {
   final _status = _Menu();
   final _severity = _Menu();
   final _order = _Menu();
+  final _group = _Menu();
   final _clear = FocusNode();
   final _text = TextEditingController();
   final _textFocus = FocusNode();
@@ -113,7 +117,7 @@ final class IncidentControlsState extends State<IncidentControls> {
     if (oldWidget.width < _directWidth == _folded) return;
     _open = _timesOpen = !widget.valid;
     final used = [
-      for (final menu in [_status, _severity, _order])
+      for (final menu in [_status, _severity, _order, _group])
         if (menu.controller.isOpen || menu.trigger.hasFocus) menu.trigger,
       for (final node in [_filters, _clear, _opened])
         if (node.hasFocus) node,
@@ -134,6 +138,7 @@ final class IncidentControlsState extends State<IncidentControls> {
       _status.trigger,
       _severity.trigger,
       _order.trigger,
+      _group.trigger,
       _textFocus,
       _search,
       _opened,
@@ -170,7 +175,7 @@ final class IncidentControlsState extends State<IncidentControls> {
 
   /// Closes an open menu, as browser history changes the list below it.
   void closeMenus() {
-    for (final menu in [_status, _severity, _order]) {
+    for (final menu in [_status, _severity, _order, _group]) {
       menu.controller.close();
     }
   }
@@ -187,7 +192,7 @@ final class IncidentControlsState extends State<IncidentControls> {
     _textError = null;
   }
 
-  /// Shows every incident again, in the order that the reader picked.
+  /// Shows every incident again, in the order and groups the reader picked.
   void clear() {
     final locked = !widget.valid;
     setState(() => _timesOpen = false);
@@ -358,7 +363,8 @@ final class IncidentControlsState extends State<IncidentControls> {
     final colors = ConsoleColors.of(context);
     final muted = TextStyle(color: colors.muted);
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-    final ConsoleIncidentQuery(:status, :severity, :sort, :q) = widget.query;
+    final ConsoleIncidentQuery(:status, :severity, :sort, :q, :group) =
+        widget.query;
     final now = widget.clock();
     final valid = widget.valid;
     final range = valid
@@ -448,6 +454,32 @@ final class IncidentControlsState extends State<IncidentControls> {
           ? (sort) => _commit(widget.query.copyWith(sort: sort))
           : null,
     );
+    final groupMenu = _ChoiceMenu<String>(
+      menu: _group,
+      folded: _folded,
+      height: height,
+      name: words.groupChoice,
+      values: {
+        _notGrouped: words.groupNone,
+        ConsoleIncidentGroup.team.name: words.groupTeam,
+        ConsoleIncidentGroup.rule.name: words.groupRule,
+        ConsoleIncidentGroup.owner.name: words.groupOwner,
+      },
+      value: group?.name ?? _notGrouped,
+      standard: _notGrouped,
+      atEnd: true,
+      note: words.groupNote,
+      onOpen: _folded ? null : closeTimes,
+      onPick: valid
+          ? (name) => _commit(
+              widget.query.copyWith(
+                group: ConsoleIncidentGroup.values.asNameMap()[name],
+              ),
+            )
+          : null,
+    );
+    final ordered = !ended && sort != .severity;
+    final grouped = !ended && group != null;
     Widget quiet(String label, FocusNode? node, VoidCallback onPressed) =>
         TextButton(
           focusNode: node,
@@ -561,7 +593,8 @@ final class IncidentControlsState extends State<IncidentControls> {
       if (status != .all) statusMenu.shown,
       if (severity != .any) severityMenu.shown,
       if (range != null) words.openedRange(range),
-      if (!ended && (sort != .severity || filters.isEmpty)) orderMenu.shown,
+      if (grouped) groupMenu.shown.replaceAll(' ', '\u00a0'),
+      if (ordered || !ended && !grouped && filters.isEmpty) orderMenu.shown,
     ];
     final summary = [
       for (final (index, text) in chosen.indexed)
@@ -594,7 +627,7 @@ final class IncidentControlsState extends State<IncidentControls> {
                       width: widget.width,
                       height: height,
                       open: _open,
-                      active: filters.isNotEmpty || !ended && sort != .severity,
+                      active: filters.isNotEmpty || ordered || grouped,
                       title: words.filters(filters.length),
                       summary: valid ? summary : words.correctTime,
                       onPressed: _toggle,
@@ -638,6 +671,7 @@ final class IncidentControlsState extends State<IncidentControls> {
                               )
                             : orderMenu,
                       ),
+                      if (!ended) line(words.groupChoice, groupMenu),
                       if (clears)
                         Padding(
                           padding: EdgeInsets.only(
@@ -651,8 +685,15 @@ final class IncidentControlsState extends State<IncidentControls> {
                             runSpacing: 8 * scale,
                             children: [
                               clearButton,
-                              if (!ended && sort != .severity)
-                                Text(words.keepsOrder, style: muted),
+                              if (ordered || grouped)
+                                Text(
+                                  ordered && grouped
+                                      ? words.keepsBoth
+                                      : ordered
+                                      ? words.keepsOrder
+                                      : words.keepsGroup,
+                                  style: muted,
+                                ),
                             ],
                           ),
                         ),
@@ -668,21 +709,39 @@ final class IncidentControlsState extends State<IncidentControls> {
                         builder: (context, line) => Row(
                           spacing: 8 * scale,
                           children: [
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: 424 * scale,
+                            // The open box comes before the group.
+                            Expanded(
+                              child: FocusTraversalGroup(
+                                child: Row(
+                                  spacing: 8 * scale,
+                                  children: [
+                                    Flexible(
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth: 424 * scale,
+                                        ),
+                                        child: search,
+                                      ),
+                                    ),
+                                    times(
+                                      range == null ||
+                                              _roomBeside(
+                                                    context,
+                                                    opened,
+                                                    ended
+                                                        ? null
+                                                        : groupMenu.shown,
+                                                    line,
+                                                  ) >=
+                                                  _searchWidth * scale
+                                          ? opened
+                                          : words.openedShort,
+                                    ),
+                                  ],
                                 ),
-                                child: search,
                               ),
                             ),
-                            times(
-                              range == null ||
-                                      _roomBeside(context, opened, line) >=
-                                          _searchWidth * scale
-                                  ? opened
-                                  : words.openedShort,
-                            ),
+                            if (!ended) groupMenu,
                           ],
                         ),
                       ),
@@ -710,15 +769,26 @@ final class IncidentControlsState extends State<IncidentControls> {
   }
 }
 
-/// The width that a button with [shown] leaves for the search field.
-double _roomBeside(BuildContext context, String shown, BoxConstraints line) {
+/// The width that a button with [shown], and one with [group] if there is one,
+/// leaves for the search field.
+double _roomBeside(
+  BuildContext context,
+  String shown,
+  String? group,
+  BoxConstraints line,
+) {
   final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
   final style = consoleActionText(Theme.of(context).textTheme.bodyMedium!);
-  final button = consoleTextWidth(context, shown, style) + 49 * scale;
+  double button(String text) =>
+      consoleTextWidth(context, text, style) + 49 * scale;
+  final beside =
+      8 * scale +
+      button(shown) +
+      (group == null ? 0 : 8 * scale + button(group));
   final submit =
       consoleTextWidth(context, AppLocalizations.of(context).search, style) +
       26 * scale;
-  return math.min(424 * scale, line.maxWidth - 8 * scale - button) - 8 - submit;
+  return math.min(424 * scale, line.maxWidth - beside) - 8 - submit;
 }
 
 /// The parts of a menu that outlive a change of layout.

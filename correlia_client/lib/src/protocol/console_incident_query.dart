@@ -11,6 +11,7 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
+import 'console_incident_group.dart' as _izfe5i4e;
 import 'console_incident_severity.dart' as _iscc2moz;
 import 'console_incident_sort.dart' as _i332b0px;
 import 'console_incident_status.dart' as _iejdwitu;
@@ -26,6 +27,7 @@ abstract class ConsoleIncidentQuery
     this.q,
     this.from,
     this.until,
+    this.group,
   });
 
   const factory ConsoleIncidentQuery({
@@ -35,6 +37,7 @@ abstract class ConsoleIncidentQuery
     String? q,
     String? from,
     String? until,
+    _izfe5i4e.ConsoleIncidentGroup? group,
   }) = _ConsoleIncidentQueryImpl;
 
   factory ConsoleIncidentQuery.fromJson(
@@ -53,6 +56,11 @@ abstract class ConsoleIncidentQuery
       q: jsonSerialization['q'] as String?,
       from: jsonSerialization['from'] as String?,
       until: jsonSerialization['until'] as String?,
+      group: jsonSerialization['group'] == null
+          ? null
+          : _izfe5i4e.ConsoleIncidentGroup.fromJson(
+              (jsonSerialization['group'] as String),
+            ),
     );
   }
 
@@ -74,6 +82,9 @@ abstract class ConsoleIncidentQuery
   /// The instant before which a match opened, with an offset or Z.
   final String? until;
 
+  /// What the open matches are counted by. Null for no grouping.
+  final _izfe5i4e.ConsoleIncidentGroup? group;
+
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -84,6 +95,7 @@ abstract class ConsoleIncidentQuery
     String? q,
     String? from,
     String? until,
+    _izfe5i4e.ConsoleIncidentGroup? group,
   });
   @override
   bool operator ==(Object other) {
@@ -122,7 +134,12 @@ abstract class ConsoleIncidentQuery
                   other.until,
                   until,
                 ) ||
-                other.until == until);
+                other.until == until) &&
+            (identical(
+                  other.group,
+                  group,
+                ) ||
+                other.group == group);
   }
 
   @override
@@ -135,6 +152,7 @@ abstract class ConsoleIncidentQuery
       q,
       from,
       until,
+      group,
     );
   }
 
@@ -148,6 +166,7 @@ abstract class ConsoleIncidentQuery
       if (q != null) 'q': q,
       if (from != null) 'from': from,
       if (until != null) 'until': until,
+      if (group != null) 'group': group?.toJson(),
     };
   }
 
@@ -161,6 +180,7 @@ abstract class ConsoleIncidentQuery
       if (q != null) 'q': q,
       if (from != null) 'from': from,
       if (until != null) 'until': until,
+      if (group != null) 'group': group?.toJson(),
     };
   }
 
@@ -180,6 +200,7 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
     String? q,
     String? from,
     String? until,
+    _izfe5i4e.ConsoleIncidentGroup? group,
   }) : super._(
          status: status,
          severity: severity,
@@ -187,6 +208,7 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
          q: q,
          from: from,
          until: until,
+         group: group,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentQuery]
@@ -200,6 +222,7 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
     Object? q = _Undefined,
     Object? from = _Undefined,
     Object? until = _Undefined,
+    Object? group = _Undefined,
   }) {
     return ConsoleIncidentQuery(
       status: status ?? this.status,
@@ -208,6 +231,7 @@ class _ConsoleIncidentQueryImpl extends ConsoleIncidentQuery {
       q: q is String? ? q : this.q,
       from: from is String? ? from : this.from,
       until: until is String? ? until : this.until,
+      group: group is _izfe5i4e.ConsoleIncidentGroup? ? group : this.group,
     );
   }
 }

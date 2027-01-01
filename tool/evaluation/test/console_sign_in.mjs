@@ -519,7 +519,7 @@ async function keepsChoices(person) {
   assert.equal(await steps(), before + 1, 'one choice is one history step');
   await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
   // Each key press moves to the next stop that a person can see, in both directions.
-  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Group: Not grouped', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
   await person.field('Search incidents').click();
   for (const stop of stops.slice(1)) {
     await press('Tab');
@@ -580,7 +580,31 @@ async function keepsChoices(person) {
   console.log(`  choices kept their address through Back, Forward and reload; a broken link logged ${errors.length} decoding errors`);
 
   await person.reload(() => person.visit('/incidents?severity=critical'));
+  const team = page.getByRole('heading', { name: 'No team, 1 open', exact: true });
+  const row = page.getByRole('button', { name: /^Group team No team\. Incident \d+, Open/ });
+  await choice('Group: Not grouped').focus();
+  await press('Enter');
+  await page.getByRole('menuitemradio', { name: 'Not grouped', exact: true, checked: true }).waitFor();
+  await press('ArrowDown');
+  await press('Enter');
+  await at('/incidents?severity=critical&group=team');
+  await focused('Group: By team');
+  await team.waitFor();
+  await row.waitFor();
+  await page.goBack();
+  await at('/incidents?severity=critical');
+  await team.waitFor({ state: 'detached' });
+  await page.goForward();
+  await at('/incidents?severity=critical&group=team');
+  await team.waitFor();
+  await person.reload();
+  await team.waitFor();
   await choice('Severity: Critical only').waitFor();
+  // A heading is no stop of its own.
+  await choice('Order: Most severe first').focus();
+  await press('Tab');
+  await page.waitForFunction(element => element.contains(document.activeElement), await row.elementHandle());
+  console.log('  a grouping kept its address and its heading through Back, Forward and reload');
 }
 
 /** Searches and sets opening times as a person does, in four time zones with a fixed clock. */
@@ -654,21 +678,25 @@ async function losesTeam(install, admin, person) {
   await allowed('teams/create', { key: 'storage', name: 'Storage' });
   await allowed('teams/setMember', { key: 'storage', email: reader, role: 'viewer' });
   await install.sendAlert('TeamOnly');
-  await person.reload(() => person.visit('/incidents?q=teamonly'));
-  const row = person.page.getByRole('button', { name: /^Incident \d+, Open.* TeamOnly/ });
+  await person.reload(() => person.visit('/incidents?q=teamonly&group=team'));
+  const row = person.page.getByRole('button', { name: /Incident \d+, Open.* TeamOnly/ });
+  const group = name => person.page.getByRole('heading', { name: `${name}, 1 open`, exact: true });
   await row.waitFor();
+  await group('No team').waitFor();
   // The bundled rule names no team.
   const moved = await install.sql(`UPDATE incidents SET team_id = 'storage' WHERE display_parts::text LIKE '%TeamOnly%' RETURNING team_id`);
   assert.match(moved, /^storage/);
   await person.reload();
   await row.waitFor();
+  await group('Team Storage').waitFor();
   await person.type('Search incidents', 'draft');
   await person.sees('Search is not applied yet.', false);
   await allowed('teams/setMember', { key: 'storage', email: reader, role: 'remove' });
   await row.waitFor({ state: 'detached' });
+  await group('Team Storage').waitFor({ state: 'detached' });
   await person.sees('No incident matches the filters');
   assert.equal(await person.holds('Search incidents'), 'teamonly', 'other rights drop the draft');
-  assert.equal(person.page.url(), `${consoleUrl}/incidents?q=teamonly`);
+  assert.equal(person.page.url(), `${consoleUrl}/incidents?q=teamonly&group=team`);
   console.log('  a lost team removed its incident and the draft, and kept the address');
 }
 
@@ -734,7 +762,7 @@ async function prove(engine) {
     // The new search waits until the server has said again who this is.
     await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('Offline');
-    const [calls, late] = [person.requests.length, 'severity=critical&q=reconnect'];
+    const [calls, late] = [person.requests.length, 'severity=critical&q=reconnect&group=team'];
     await person.type('Search incidents', 'reconnect');
     await person.page.keyboard.press('Enter');
     await person.page.waitForURL(`${consoleUrl}/incidents?${late}`);
@@ -758,7 +786,7 @@ async function prove(engine) {
     await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('AfterReconnect', false);
     assert.equal(person.page.url(), `${consoleUrl}/incidents?${late}`, 'the list kept its filters');
-    assert.equal(await person.page.getByRole('button', { name: /^Incident \d+, .*BeforeDisconnect/ }).count(), 0, 'the search made offline applies');
+    assert.equal(await person.page.getByRole('button', { name: /Incident \d+, .*BeforeDisconnect/ }).count(), 0, 'the search made offline applies');
     await person.button('Severity: Critical only').waitFor();
     console.log('  after a server restart both lists reconnected in cookie mode and showed a new alert');
 

@@ -51,6 +51,8 @@ abstract class ConsoleIncidentView
     bool? splitByRemoved,
     this.mergedInto,
     this.mergedMembers,
+    this.teamKey,
+    this.teamName,
   }) : ownerRemoved = ownerRemoved ?? false,
        closedByRemoved = closedByRemoved ?? false,
        splitByRemoved = splitByRemoved ?? false;
@@ -90,6 +92,8 @@ abstract class ConsoleIncidentView
     bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
+    String? teamKey,
+    String? teamName,
   }) = _ConsoleIncidentViewImpl;
 
   factory ConsoleIncidentView.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -159,6 +163,8 @@ abstract class ConsoleIncidentView
           : _is.BoolJsonExtension.fromJson(jsonSerialization['splitByRemoved']),
       mergedInto: jsonSerialization['mergedInto'] as String?,
       mergedMembers: jsonSerialization['mergedMembers'] as int?,
+      teamKey: jsonSerialization['teamKey'] as String?,
+      teamName: jsonSerialization['teamName'] as String?,
     );
   }
 
@@ -230,6 +236,13 @@ abstract class ConsoleIncidentView
 
   int? mergedMembers;
 
+  /// The team of the incident. Null without one, and unless the query groups
+  /// by team.
+  String? teamKey;
+
+  /// The current name of that team. Two teams can have the same name.
+  String? teamName;
+
   /// Returns a shallow copy of this [ConsoleIncidentView]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -268,6 +281,8 @@ abstract class ConsoleIncidentView
     bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
+    String? teamKey,
+    String? teamName,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -309,6 +324,8 @@ abstract class ConsoleIncidentView
       'splitByRemoved': splitByRemoved,
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
+      if (teamKey != null) 'teamKey': teamKey,
+      if (teamName != null) 'teamName': teamName,
     };
   }
 
@@ -352,6 +369,8 @@ abstract class ConsoleIncidentView
       'splitByRemoved': splitByRemoved,
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
+      if (teamKey != null) 'teamKey': teamKey,
+      if (teamName != null) 'teamName': teamName,
     };
   }
 
@@ -399,6 +418,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
+    String? teamKey,
+    String? teamName,
   }) : super._(
          id: id,
          version: version,
@@ -434,6 +455,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          splitByRemoved: splitByRemoved,
          mergedInto: mergedInto,
          mergedMembers: mergedMembers,
+         teamKey: teamKey,
+         teamName: teamName,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentView]
@@ -475,6 +498,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     bool? splitByRemoved,
     Object? mergedInto = _Undefined,
     Object? mergedMembers = _Undefined,
+    Object? teamKey = _Undefined,
+    Object? teamName = _Undefined,
   }) {
     return ConsoleIncidentView(
       id: id ?? this.id,
@@ -525,6 +550,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
       splitByRemoved: splitByRemoved ?? this.splitByRemoved,
       mergedInto: mergedInto is String? ? mergedInto : this.mergedInto,
       mergedMembers: mergedMembers is int? ? mergedMembers : this.mergedMembers,
+      teamKey: teamKey is String? ? teamKey : this.teamKey,
+      teamName: teamName is String? ? teamName : this.teamName,
     );
   }
 }
