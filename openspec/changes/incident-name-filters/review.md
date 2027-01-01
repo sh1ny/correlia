@@ -23,7 +23,21 @@ On 2027-01-01 the owner answered on item 757:
 
 "As drawn" covers layout E1 without a note about links. "Follow typing" means there is no Find button.
 
-The owner has not yet approved the plan or the build. The owner has also not chosen between the messages "No team starts with" and "Nothing starts with".
+Later on 2027-01-01 the owner answered on item 757:
+
+> Are the pictures right? -> As drawn
+>
+> Should the names follow your typing, or wait for a Find button? -> Follow typing
+>
+> Add a "No team" choice? -> Add it
+>
+> May a link contain the internal ID of the chosen owner? -> Yes
+>
+> Approve the plan, with the "No team" pictures, and build it? -> Approve plan and build
+>
+> Which message when no name matches? -> Nothing starts with "zz"
+
+This covers the plan, all binding pictures, the message in all four menus and the build. It does not cover the merge. `proposal.md`, `design.md` and `tasks.md` were written before these answers and still call the plan and the build open. The pictures show the old message `No team starts with "zz".` The owner approved that difference.
 
 ## Findings
 
