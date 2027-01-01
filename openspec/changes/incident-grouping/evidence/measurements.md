@@ -143,6 +143,6 @@ A first short trial stopped before measuring, because its database had the local
 
 ## Size
 
-Hand-written lines, additions plus deletions, without `openspec/`: 603 code, 2,043 test and 50 docs, together 2,696. The plan was 2,595, and the limit for stopping is 3,540. Generated lines: 417.
+Hand-written lines, additions plus deletions, without `openspec/`: 608 code, 2,073 test and 50 docs, together 2,731. The plan was 2,595, and the limit for stopping is 3,540. Generated lines: 417.
 
 The guide now says what a grouped read adds. CI has no timing check.

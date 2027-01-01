@@ -5580,6 +5580,36 @@ void main() {
     ]);
   });
 
+  testWidgets('SG17 a returned incident is not announced as frozen', (
+    tester,
+  ) async {
+    controller.show(choices(group: .team));
+    final all = [storage42, network41, storage40];
+    await show(tester, grouped(.team, all), height: 2000);
+    await expand(tester, '1042');
+    now = now.add(const Duration(seconds: 4));
+    await next(tester, grouped(.team, [network41, storage40]));
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
+    await next(tester, grouped(.team, all));
+    expect(find.textContaining('no longer in this list'), findsNothing);
+    now = now.add(const Duration(seconds: 6));
+    timers.timers
+        .singleWhere(
+          (t) => t.isActive && t.duration == const Duration(seconds: 6),
+        )
+        .fire();
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            (w.properties.liveRegion ?? false) &&
+            (w.properties.label ?? '').contains('no longer in this list'),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('SG17 a frozen incident keeps its group', (tester) async {
     const reasons = {'1042': false, '1041': true, '1040': true};
     controller.show(choices(group: .team));

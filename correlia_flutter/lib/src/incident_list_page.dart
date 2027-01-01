@@ -105,8 +105,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   String? _spoken;
   String? _pendingSpeech;
 
-  /// Frozen incidents to announce before [_pendingSpeech].
-  String? _pendingFreeze;
+  /// What to say before [_pendingSpeech] about incidents that are still frozen.
+  final _pendingFreezes = <String, String>{};
   String? _waitingSpeech;
   String? _lastFocus;
   Timer? _pointerTimer;
@@ -273,7 +273,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             placed.frozen = true;
             _speak(
               'Incident ${placed.row.id} is no longer in this list. Its details stay as they were at ${consoleClock(panel!.frozenAt!)}.',
-              freeze: true,
+              frozenId: placed.row.id,
             );
           }
           if (panel != null) continue;
@@ -411,7 +411,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _lastSpeech = null;
     _spoken = null;
     _pendingSpeech = null;
-    _pendingFreeze = null;
+    _pendingFreezes.clear();
     _waitingSpeech = null;
   }
 
@@ -720,8 +720,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   }
 
   /// Announces [text], at most once in ten seconds. A later text replaces one
-  /// that still waits, except for a [freeze].
-  void _speak(String text, {bool freeze = false}) {
+  /// that still waits, except about the frozen incident [frozenId].
+  void _speak(String text, {String? frozenId}) {
     if (text.isEmpty) return;
     final now = _controller.clock();
     final elapsed = _lastSpeech == null
@@ -733,8 +733,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _pendingSpeech = null;
       return;
     }
-    if (freeze) {
-      _pendingFreeze = [?_pendingFreeze, text].join(' ');
+    if (frozenId != null) {
+      _pendingFreezes[frozenId] = text;
     } else {
       _pendingSpeech = text;
     }
@@ -742,12 +742,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _speechTimer = _controller.schedule(
       const Duration(seconds: 10) - elapsed,
       () {
-        final texts = [?_pendingFreeze, ?_pendingSpeech];
-        if (!mounted || texts.isEmpty) return;
+        if (!mounted) return;
+        final texts = [
+          for (final MapEntry(key: id, value: text) in _pendingFreezes.entries)
+            if (_controller.panel(id)?.frozenAt != null) text,
+          ?_pendingSpeech,
+        ];
+        _pendingFreezes.clear();
+        if (texts.isEmpty) return;
         setState(() {
           _spoken = texts.join(' ');
           _lastSpeech = _controller.clock();
-          _pendingFreeze = null;
           _pendingSpeech = null;
         });
       },
