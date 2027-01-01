@@ -291,6 +291,14 @@ final class _Evidence {
     expect(alerts['cursor'], matches(r'^v1\.\d+\.\d+$'));
     expect(alerts['accessStamp'], list['accessStamp']);
     stamp = alerts['accessStamp'] as String?;
+    final teams = body(
+      await ask('incidentConsole', 'choices', {'kind': 'team', 'prefix': ''}),
+    );
+    expect(
+      {for (final team in teams['items'] as List) (team as Map)['id']},
+      groups.difference({'public'}),
+    );
+    expect(teams['accessStamp'], stamp);
 
     // The feeds give the same groups and nothing else, one entry at a time.
     // Only entries that the person may read can be held back.
@@ -611,7 +619,7 @@ void main() {
       await t.refuseAll('not_found', tried, by: olga);
 
       final scoped = callsWhere((rule) => rule.isScoped);
-      expect(scoped, hasLength(15));
+      expect(scoped, hasLength(16));
       for (final person in [olga, bob, ada]) {
         expect(t.calls[person.token], scoped);
       }
@@ -667,8 +675,15 @@ void main() {
       () => console.refresh('$id', ['$alert'], includeRelated: true),
     ];
 
+    /// How many names each menu of the admin has.
+    Future<List<int>> names() async => [
+      for (final kind in ConsoleChoiceKind.values)
+        (await console.choices(kind, '')).items.length,
+    ];
+
     Future<void> allowed() async {
       expect(await counts(), [1, 1, 0, 1, 0, 3, 0]);
+      expect(await names(), [0, 0, 1, 1]);
       for (final read in parent(incident)) {
         await read();
       }
@@ -734,6 +749,7 @@ void main() {
       await holding;
     }
     expect(await counts(), everyElement(0));
+    expect(await names(), everyElement(0));
     for (final id in [incident, _missing]) {
       for (final read in parent(id)) {
         await expectLater(
@@ -759,6 +775,94 @@ void main() {
     );
     f.runtime.teamAccessForTest = null;
     await allowed();
+  });
+
+  test('NF8 Names are readable facts', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([incidentRule('r', count: 1), incidentRule('waiting')]);
+    await f.commit([
+      for (final name in ['red', 'blue', 'green', 'public'])
+        problem(name, 1, labels: {'grp': name}),
+    ], 1);
+    final db = f.session.db;
+    // The incidents of the other rule have not reached their threshold.
+    final ids = [
+      for (final row in await db.unsafeQuery(
+        'SELECT id FROM incidents WHERE crossed_version IS NOT NULL ORDER BY id',
+      ))
+        row[0] as int,
+    ];
+    for (final team in ['red', 'blue', 'green', 'empty']) {
+      await db.unsafeExecute(
+        teamGrant(f.person.id, team, team == 'green' ? null : 'viewer'),
+      );
+    }
+    // Nobody reads these alerts except through their incident.
+    for (final (index, team) in ['red', 'blue', 'green'].indexed) {
+      await db.unsafeExecute(teamIncident(ids[index], team));
+      await db.unsafeExecute(
+        'INSERT INTO person("authUserId",email,role,active) VALUES '
+        "(gen_random_uuid(),'$team@example.test','viewer',${team != 'red'})",
+      );
+      await db.unsafeExecute(
+        "UPDATE incidents SET owner_ref='person:'||p.id,rule_id='$team-rule' "
+        "FROM person p WHERE email='$team@example.test' "
+        'AND incidents.id=${ids[index]}',
+      );
+    }
+    await db.unsafeExecute(
+      'UPDATE alerts SET "sourceInstance"=m.incident_id||\'-source\' '
+      'FROM incident_alerts m WHERE m.alert_id=alerts.id '
+      'AND m.incident_id IN (${ids.join(',')})',
+    );
+    await db.unsafeExecute(
+      "UPDATE incidents SET owner_ref='red@example.test' WHERE id=${ids.last}",
+    );
+    final console = f.client.incidentConsole;
+
+    /// Every menu, which holds the public incident and [teams].
+    Future<void> offers(List<String> teams, {List<String>? keys}) async {
+      final stamp = (await console.snapshot()).accessStamp;
+      for (final (kind, names) in [
+        (ConsoleChoiceKind.team, keys ?? teams),
+        (ConsoleChoiceKind.owner, [for (final t in teams) '$t@example.test']),
+        (ConsoleChoiceKind.rule, [for (final t in teams) '$t-rule', 'r']),
+        (
+          ConsoleChoiceKind.source,
+          [
+            for (final (index, team) in ['red', 'blue', 'green', ''].indexed)
+              if (team == '' || teams.contains(team)) '${ids[index]}-source',
+          ],
+        ),
+      ]) {
+        final found = await console.choices(kind, '');
+        expect(
+          found.items.map((name) => name.label),
+          unorderedEquals(names),
+          reason: '${kind.name} $teams',
+        );
+        expect((found.more, found.accessStamp), (false, stamp));
+      }
+    }
+
+    await db.unsafeExecute("UPDATE person SET role='viewer'");
+    await offers(['red', 'blue'], keys: ['red', 'blue', 'empty']);
+    await db.unsafeExecute('DELETE FROM team_member');
+    await offers([]);
+    await db.unsafeExecute(
+      "UPDATE person SET role='admin' WHERE id='${f.person.id}'",
+    );
+    await offers(
+      ['red', 'blue', 'green'],
+      keys: ['red', 'blue', 'green', 'empty'],
+    );
+    f.runtime.teamAccessForTest = const NoAccess();
+    for (final kind in ConsoleChoiceKind.values) {
+      for (final prefix in ['', 'r', 'red']) {
+        final found = await console.choices(kind, prefix);
+        expect([...found.items, found.more], [false]);
+      }
+    }
   });
 
   test(

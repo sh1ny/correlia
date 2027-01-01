@@ -1,0 +1,38 @@
+{
+  "teams": [
+    {"id": "I-two", "label": "island"},
+    {"id": "STORAGE", "label": "Zeta"},
+    {"id": "Storage", "label": "Old storage"},
+    {"id": "i-one", "label": "Istanbul"},
+    {"id": "net", "label": "Storage"},
+    {"id": "p1", "label": "100% done"},
+    {"id": "p2", "label": "100_done"},
+    {"id": "p3", "label": "100! done"},
+    {"id": "s1", "label": " lead"},
+    {"id": "storage", "label": "Storage"}
+  ],
+  "opening": ["s1", "p3", "p1", "p2", "I-two", "i-one", "Storage", "net", "storage", "STORAGE"],
+  "ascii": [
+    {"prefix": "storage", "ids": ["storage", "Storage", "STORAGE", "net"]},
+    {"prefix": "STORAGE", "ids": ["STORAGE", "Storage", "storage", "net"]},
+    {"prefix": "St", "ids": ["Storage", "net", "storage", "STORAGE"]},
+    {"prefix": "i", "ids": ["I-two", "i-one"]},
+    {"prefix": "I", "ids": ["I-two", "i-one"]},
+    {"prefix": "i-", "ids": ["I-two", "i-one"]},
+    {"prefix": "100%", "ids": ["p1"]},
+    {"prefix": "100_", "ids": ["p2"]},
+    {"prefix": "100!", "ids": ["p3"]},
+    {"prefix": " ", "ids": ["s1"]},
+    {"prefix": "lead", "ids": []},
+    {"prefix": "zz", "ids": []}
+  ],
+  "accented": [
+    {"id": "e1", "label": "Zo\u00eb nord"},
+    {"id": "e2", "label": "zo\u00eb"}
+  ],
+  "other": [
+    {"prefix": "ZO", "ids": ["e2", "e1"]},
+    {"prefix": "ZO\u00eb", "ids": ["e2", "e1"]},
+    {"prefix": "zo\u00eb ", "ids": ["e1"]}
+  ]
+}

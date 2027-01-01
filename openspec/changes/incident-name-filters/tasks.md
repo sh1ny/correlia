@@ -4,8 +4,8 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | red |
-| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | red |
+| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | green |
+| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | green |
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
 | call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
 | call-access → Exact access list | LP5 Production request | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
@@ -13,12 +13,12 @@
 | call-access → Exact access list | H16 Revoked live access | `tool/evaluation/test/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
 | call-access → Exact access list | AC13 Team rights stop at the incident | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC13 Team rights stop at the incident` | green |
 | call-access → Exact access list | AC15 Team administration is installation wide | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | green |
-| call-access → Exact access list | AC16 All calls and streams | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | red |
+| call-access → Exact access list | AC16 All calls and streams | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC16 All calls and streams` | green |
 | call-access → Exact access list | AC17 No resource bypass | `correlia_server/test/e2e/team_access_e2e_test.dart` | `AC17 No resource bypass` | green |
 | call-access → Admission does not grant every row | TR5 Same session across a grant change | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR5 Same session across a grant change` | green |
 | call-access → Admission does not grant every row | TR6 Refusing check | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR6 Refusing check` | green |
 | call-access → Admission does not grant every row | TR7 Separate roles | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR7 Separate roles` | green |
-| call-access → Admission does not grant every row | TR8 Active caller required | `correlia_server/test/db/incident_console_feed_test.dart` | `TR8 Active caller required` | red |
+| call-access → Admission does not grant every row | TR8 Active caller required | `correlia_server/test/db/incident_console_feed_test.dart` | `TR8 Active caller required` | green |
 | call-access → Admission does not grant every row | LV1 One view per live read | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR5 Same session across a grant change` | green |
 | call-access → Admission does not grant every row | LV2 No bypass for a live admin | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR6 Refusing check` | green |
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
@@ -30,15 +30,15 @@
 | incident-list-query → Match exact choices before ranking | NF3 Assignments and shortcuts | `correlia_server/test/db/incident_console_feed_test.dart` | `NF3 Assignments and shortcuts` | red |
 | incident-list-query → Match exact choices before ranking | NF4 Rule and member identity | `correlia_server/test/db/incident_console_feed_test.dart` | `NF4 Rule and member identity` | red |
 | incident-list-query → Match exact choices before ranking | NF5 Both paths and the cut | `correlia_server/test/db/incident_console_feed_test.dart` | `NF5 Both paths and the cut` | red |
-| incident-list-query → Look up names without downloading a directory | NF6 Beyond the first fifty | `correlia_server/test/db/incident_console_feed_test.dart` | `NF6 Beyond the first fifty` | red |
-| incident-list-query → Look up names without downloading a directory | NF7 Bound the request | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF7 Bound the request` | red |
-| team-access → Scope names before disclosing a choice | NF8 Names are readable facts | `correlia_server/test/e2e/team_access_e2e_test.dart` | `NF8 Names are readable facts` | red |
+| incident-list-query → Look up names without downloading a directory | NF6 Beyond the first fifty | `correlia_server/test/db/incident_console_feed_test.dart` | `NF6 Beyond the first fifty` | green |
+| incident-list-query → Look up names without downloading a directory | NF7 Bound the request | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF7 Bound the request` | green |
+| team-access → Scope names before disclosing a choice | NF8 Names are readable facts | `correlia_server/test/e2e/team_access_e2e_test.dart` | `NF8 Names are readable facts` | green |
 | team-access → Scope names before disclosing a choice | NF9 No hidden competitors | `correlia_server/test/db/incident_console_feed_test.dart` | `NF9 No hidden competitors` | red |
-| team-access → Scope names before disclosing a choice | NF10 A grant changes during a lookup | `correlia_server/test/db/incident_console_feed_test.dart` | `NF10 A grant changes during a lookup` | red |
+| team-access → Scope names before disclosing a choice | NF10 A grant changes during a lookup | `correlia_server/test/db/incident_console_feed_test.dart` | `NF10 A grant changes during a lookup` | green |
 | change-feed → Return evidence for exact filters | NF11 Quiet and empty windows | `correlia_server/test/db/incident_console_feed_test.dart` | `NF11 Quiet and empty windows` | red |
-| change-feed → Return evidence for exact filters | NF12 Two places and one deadline | `correlia_server/test/db/incident_console_read_budget_test.dart` | `NF12 Two places and one deadline` | red |
+| change-feed → Return evidence for exact filters | NF12 Two places and one deadline | `correlia_server/test/db/incident_console_read_budget_test.dart` | `NF12 Two places and one deadline` | green |
 | change-feed → Return evidence for exact filters | NF13 Mixed server answers | `correlia_flutter/test/incident_feed_controller_test.dart` | `NF13 Mixed server answers` | red |
-| change-feed → Return evidence for exact filters | NF14 Old calls and new admission | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF14 Old calls and new admission` | red |
+| change-feed → Return evidence for exact filters | NF14 Old calls and new admission | `correlia_server/test/e2e/call_access_e2e_test.dart` | `NF14 Old calls and new admission` | green |
 | operator-console → Explain search results at every width | SG15 Operate the controls | `correlia_flutter/test/incident_console_test.dart` | `SG15 Operate the controls` | red |
 | operator-console → Explain search results at every width | SG16 Reasons and changing matches | `correlia_flutter/test/incident_console_test.dart` | `SG16 Reasons and changing matches` | green |
 | operator-console → Explain search results at every width | SG18 Busy, offline and lost access | `correlia_flutter/test/console_shell_test.dart` | `SG18 Busy, offline and lost access` | green |
@@ -56,9 +56,9 @@ The independent review returned APPROVE_WITH_CHANGES without blockers. The coord
 
 ## 1. Offer eligible choices
 
-- [ ] 1.1 Extend the raw role table and generated method inventory for AC1, AC2, AC16, NF7, NF8 and NF14. Add choices with a wrong prefix to `_protected` at call_access_e2e_test.dart:40 as well as the method inventory. Prove AC2 refuses before validation. Start with a raw call that cannot succeed on main. Cover anonymous, removed, viewer, operator, outsider, conflicting grants, admin, denied admin and wrong dispatch. Check AC3 and AC4, AC13, AC15, AC17, LP5, H15 and H16 at their mapped boundaries. Keep teams.search private.
-- [ ] 1.2 Add failing NF6, NF10 and NF12 cases. Use 2,000 teams and 20,000 people with a last eligible owner, exactly 50 and 51 namesakes, support-51 by key, a named source by ID, case variants, repeated names and literal prefixes. Add choices to the TR8 inactive-reader map at incident_console_feed_test.dart:2040. Hold one view across a grant change. Occupy both slots in either order and expire the injected deadline. Verify failure for the intended missing behavior, not a real-time deadline.
-- [ ] 1.3 Add the generated enum, choice, result, endpoint method and explicit allowlist entry. Implement shared scoped candidates, validation, stable order and bounded lookahead. Generate clients and test helpers. Document the viewer call and sharing scope in docs/console-feed.md. Pass 1.1 and 1.2 including sign_in_registry_test.dart, TR5 through TR8 and LV1/2. Confirm no migration, directory, hidden lookahead, private log value or extra budget.
+- [x] 1.1 Extend the raw role table and generated method inventory for AC1, AC2, AC16, NF7, NF8 and NF14. Add choices with a wrong prefix to `_protected` at call_access_e2e_test.dart:40 as well as the method inventory. Prove AC2 refuses before validation. Start with a raw call that cannot succeed on main. Cover anonymous, removed, viewer, operator, outsider, conflicting grants, admin, denied admin and wrong dispatch. Check AC3 and AC4, AC13, AC15, AC17, LP5, H15 and H16 at their mapped boundaries. Keep teams.search private.
+- [x] 1.2 Add failing NF6, NF10 and NF12 cases. Use 2,000 teams and 20,000 people with a last eligible owner, exactly 50 and 51 namesakes, support-51 by key, a named source by ID, case variants, repeated names and literal prefixes. Add choices to the TR8 inactive-reader map at incident_console_feed_test.dart:2040. Hold one view across a grant change. Occupy both slots in either order and expire the injected deadline. Verify failure for the intended missing behavior, not a real-time deadline.
+- [x] 1.3 Add the generated enum, choice, result, endpoint method and explicit allowlist entry. Implement shared scoped candidates, validation, stable order and bounded lookahead. Generate clients and test helpers. Document the viewer call and sharing scope in docs/console-feed.md. Pass 1.1 and 1.2 including sign_in_registry_test.dart, TR5 through TR8 and LV1/2. Confirm no migration, directory, hidden lookahead, private log value or extra budget.
 
 ## 2. Narrow both incident reads
 

@@ -32,6 +32,10 @@ final class IncidentSearch {
   /// The instant that ends the range, itself outside it, or null without one.
   final EventTimestamp? until;
 
+  /// Checks the [prefix] of a name lookup and never repeats a wrong one.
+  static void checkPrefix(String prefix) =>
+      _checked('invalid_choices', prefix, (raw) => _plain(raw, max: 254));
+
   static T? _checked<T>(String code, String? raw, T Function(String) read) {
     try {
       return raw == null ? null : read(raw);
@@ -41,10 +45,14 @@ final class IncidentSearch {
   }
 
   static String _text(String raw) {
-    final text = raw.trim();
-    validateText(text, 'q', min: 1, max: 128);
+    return _plain(raw.trim(), min: 1, max: 128);
+  }
+
+  /// Returns [text] unchanged, or throws for its length or a control.
+  static String _plain(String text, {int min = 0, required int max}) {
+    validateText(text, 'text', min: min, max: max);
     if (text.runes.any((r) => r < 0x20 || (r >= 0x7f && r < 0xa0))) {
-      throw const EventFieldError('q', 'invalid_format');
+      throw const EventFieldError('text', 'invalid_format');
     }
     return text;
   }

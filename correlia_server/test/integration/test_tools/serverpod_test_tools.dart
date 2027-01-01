@@ -14,6 +14,8 @@
 import 'dart:async' as _ida;
 import 'dart:io' as _idi;
 import 'package:correlia_server/src/generated/alert_snapshot.dart' as _idgsfjfz;
+import 'package:correlia_server/src/generated/console_choice_kind.dart'
+    as _i46fdzqr;
 import 'package:correlia_server/src/generated/console_incident_feed.dart'
     as _ifhmnll2;
 import 'package:correlia_server/src/generated/console_incident_member_refresh.dart'
@@ -24,6 +26,8 @@ import 'package:correlia_server/src/generated/console_incident_query.dart'
     as _i55zdtj5;
 import 'package:correlia_server/src/generated/console_incident_snapshot.dart'
     as _iaasog7e;
+import 'package:correlia_server/src/generated/console_name_result.dart'
+    as _izwdhyll;
 import 'package:correlia_server/src/generated/current_person.dart' as _ixiw4cel;
 import 'package:correlia_server/src/generated/feed_page.dart' as _iz0uuwqz;
 import 'package:correlia_server/src/generated/feed_wake_up.dart' as _iusodja6;
@@ -802,6 +806,41 @@ class _IncidentConsoleEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_ifhmnll2.ConsoleIncidentFeed>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_izwdhyll.ConsoleNameResult> choices(
+    _ist.TestSessionBuilder sessionBuilder,
+    _i46fdzqr.ConsoleChoiceKind kind,
+    String prefix,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentConsole',
+            method: 'choices',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentConsole',
+          methodName: 'choices',
+          parameters: _ist.testObjectToJson({
+            'kind': kind,
+            'prefix': prefix,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_izwdhyll.ConsoleNameResult>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

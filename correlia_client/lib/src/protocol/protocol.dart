@@ -22,6 +22,7 @@ import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
 import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
+import 'console_choice_kind.dart' as _ikym1mhj;
 import 'console_incident_change.dart' as _ig74vgso;
 import 'console_incident_feed.dart' as _i6cg2w3j;
 import 'console_incident_group.dart' as _izfe5i4e;
@@ -36,6 +37,8 @@ import 'console_incident_snapshot.dart' as _i5x8vg67;
 import 'console_incident_sort.dart' as _i332b0px;
 import 'console_incident_status.dart' as _iejdwitu;
 import 'console_incident_view.dart' as _iot3u54s;
+import 'console_name_choice.dart' as _i1l4j51g;
+import 'console_name_result.dart' as _i1fp8xk1;
 import 'correlation_group_part_preview.dart' as _i56gwpgu;
 import 'correlation_preview.dart' as _i0wpsa5t;
 import 'correlation_rule_preview.dart' as _iexlqsx2;
@@ -86,6 +89,7 @@ export 'alert_snapshot.dart';
 export 'alert_view.dart';
 export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
+export 'console_choice_kind.dart';
 export 'console_incident_change.dart';
 export 'console_incident_feed.dart';
 export 'console_incident_group.dart';
@@ -100,6 +104,8 @@ export 'console_incident_snapshot.dart';
 export 'console_incident_sort.dart';
 export 'console_incident_status.dart';
 export 'console_incident_view.dart';
+export 'console_name_choice.dart';
+export 'console_name_result.dart';
 export 'correlation_group_part_preview.dart';
 export 'correlation_preview.dart';
 export 'correlation_rule_preview.dart';
@@ -165,6 +171,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView>,
           _isc.getType<_i0ehnxud.ConditionTrace>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException>,
+          _isc.getType<_ikym1mhj.ConsoleChoiceKind>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed>,
           _isc.getType<_izfe5i4e.ConsoleIncidentGroup>,
@@ -179,6 +186,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i332b0px.ConsoleIncidentSort>,
           _isc.getType<_iejdwitu.ConsoleIncidentStatus>,
           _isc.getType<_iot3u54s.ConsoleIncidentView>,
+          _isc.getType<_i1l4j51g.ConsoleNameChoice>,
+          _isc.getType<_i1fp8xk1.ConsoleNameResult>,
           _isc.getType<_i56gwpgu.CorrelationGroupPartPreview>,
           _isc.getType<_i0wpsa5t.CorrelationPreview>,
           _isc.getType<_iexlqsx2.CorrelationRulePreview>,
@@ -229,6 +238,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView?>,
           _isc.getType<_i0ehnxud.ConditionTrace?>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException?>,
+          _isc.getType<_ikym1mhj.ConsoleChoiceKind?>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange?>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed?>,
           _isc.getType<_izfe5i4e.ConsoleIncidentGroup?>,
@@ -243,6 +253,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i332b0px.ConsoleIncidentSort?>,
           _isc.getType<_iejdwitu.ConsoleIncidentStatus?>,
           _isc.getType<_iot3u54s.ConsoleIncidentView?>,
+          _isc.getType<_i1l4j51g.ConsoleNameChoice?>,
+          _isc.getType<_i1fp8xk1.ConsoleNameResult?>,
           _isc.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
           _isc.getType<_i0wpsa5t.CorrelationPreview?>,
           _isc.getType<_iexlqsx2.CorrelationRulePreview?>,
@@ -300,6 +312,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<Map<String, int>>,
           _isc.getType<Map<String, int>?>,
           _isc.getType<List<_il98gud7.ConsoleIncidentPart>>,
+          _isc.getType<List<_i1l4j51g.ConsoleNameChoice>>,
           _isc.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _isc.getType<List<_i0ehnxud.ConditionTrace>>,
           _isc.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
@@ -333,6 +346,7 @@ class Protocol extends _isc.SerializationManager
           'AlertView',
           'ConditionTrace',
           'ConsoleAccessDeniedException',
+          'ConsoleChoiceKind',
           'ConsoleIncidentChange',
           'ConsoleIncidentFeed',
           'ConsoleIncidentGroup',
@@ -347,6 +361,8 @@ class Protocol extends _isc.SerializationManager
           'ConsoleIncidentSort',
           'ConsoleIncidentStatus',
           'ConsoleIncidentView',
+          'ConsoleNameChoice',
+          'ConsoleNameResult',
           'CorrelationGroupPartPreview',
           'CorrelationPreview',
           'CorrelationRulePreview',
@@ -434,6 +450,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _i25sduw2.ConsoleAccessDeniedException) {
       return _i25sduw2.ConsoleAccessDeniedException.fromJson(data) as T;
     }
+    if (t == _ikym1mhj.ConsoleChoiceKind) {
+      return _ikym1mhj.ConsoleChoiceKind.fromJson(data) as T;
+    }
     if (t == _ig74vgso.ConsoleIncidentChange) {
       return _ig74vgso.ConsoleIncidentChange.fromJson(data) as T;
     }
@@ -475,6 +494,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iot3u54s.ConsoleIncidentView) {
       return _iot3u54s.ConsoleIncidentView.fromJson(data) as T;
+    }
+    if (t == _i1l4j51g.ConsoleNameChoice) {
+      return _i1l4j51g.ConsoleNameChoice.fromJson(data) as T;
+    }
+    if (t == _i1fp8xk1.ConsoleNameResult) {
+      return _i1fp8xk1.ConsoleNameResult.fromJson(data) as T;
     }
     if (t == _i56gwpgu.CorrelationGroupPartPreview) {
       return _i56gwpgu.CorrelationGroupPartPreview.fromJson(data) as T;
@@ -631,6 +656,10 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_ikym1mhj.ConsoleChoiceKind?>()) {
+      return (data != null ? _ikym1mhj.ConsoleChoiceKind.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_ig74vgso.ConsoleIncidentChange?>()) {
       return (data != null
               ? _ig74vgso.ConsoleIncidentChange.fromJson(data)
@@ -713,6 +742,14 @@ class Protocol extends _isc.SerializationManager
       return (data != null
               ? _iot3u54s.ConsoleIncidentView.fromJson(data)
               : null)
+          as T;
+    }
+    if (t == _isc.getType<_i1l4j51g.ConsoleNameChoice?>()) {
+      return (data != null ? _i1l4j51g.ConsoleNameChoice.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_i1fp8xk1.ConsoleNameResult?>()) {
+      return (data != null ? _i1fp8xk1.ConsoleNameResult.fromJson(data) : null)
           as T;
     }
     if (t == _isc.getType<_i56gwpgu.CorrelationGroupPartPreview?>()) {
@@ -1003,6 +1040,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_i1l4j51g.ConsoleNameChoice>) {
+      return (data as List)
+              .map((e) => deserialize<_i1l4j51g.ConsoleNameChoice>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iexlqsx2.CorrelationRulePreview>) {
       return (data as List)
               .map((e) => deserialize<_iexlqsx2.CorrelationRulePreview>(e))
@@ -1156,6 +1199,7 @@ class Protocol extends _isc.SerializationManager
       _i897ft9c.AlertView => 'AlertView',
       _i0ehnxud.ConditionTrace => 'ConditionTrace',
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
+      _ikym1mhj.ConsoleChoiceKind => 'ConsoleChoiceKind',
       _ig74vgso.ConsoleIncidentChange => 'ConsoleIncidentChange',
       _i6cg2w3j.ConsoleIncidentFeed => 'ConsoleIncidentFeed',
       _izfe5i4e.ConsoleIncidentGroup => 'ConsoleIncidentGroup',
@@ -1170,6 +1214,8 @@ class Protocol extends _isc.SerializationManager
       _i332b0px.ConsoleIncidentSort => 'ConsoleIncidentSort',
       _iejdwitu.ConsoleIncidentStatus => 'ConsoleIncidentStatus',
       _iot3u54s.ConsoleIncidentView => 'ConsoleIncidentView',
+      _i1l4j51g.ConsoleNameChoice => 'ConsoleNameChoice',
+      _i1fp8xk1.ConsoleNameResult => 'ConsoleNameResult',
       _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
       _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
       _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
@@ -1240,6 +1286,8 @@ class Protocol extends _isc.SerializationManager
         return 'ConditionTrace';
       case _i25sduw2.ConsoleAccessDeniedException():
         return 'ConsoleAccessDeniedException';
+      case _ikym1mhj.ConsoleChoiceKind():
+        return 'ConsoleChoiceKind';
       case _ig74vgso.ConsoleIncidentChange():
         return 'ConsoleIncidentChange';
       case _i6cg2w3j.ConsoleIncidentFeed():
@@ -1268,6 +1316,10 @@ class Protocol extends _isc.SerializationManager
         return 'ConsoleIncidentStatus';
       case _iot3u54s.ConsoleIncidentView():
         return 'ConsoleIncidentView';
+      case _i1l4j51g.ConsoleNameChoice():
+        return 'ConsoleNameChoice';
+      case _i1fp8xk1.ConsoleNameResult():
+        return 'ConsoleNameResult';
       case _i56gwpgu.CorrelationGroupPartPreview():
         return 'CorrelationGroupPartPreview';
       case _i0wpsa5t.CorrelationPreview():
@@ -1395,6 +1447,9 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'ConsoleAccessDeniedException') {
       return deserialize<_i25sduw2.ConsoleAccessDeniedException>(data['data']);
     }
+    if (dataClassName == 'ConsoleChoiceKind') {
+      return deserialize<_ikym1mhj.ConsoleChoiceKind>(data['data']);
+    }
     if (dataClassName == 'ConsoleIncidentChange') {
       return deserialize<_ig74vgso.ConsoleIncidentChange>(data['data']);
     }
@@ -1436,6 +1491,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'ConsoleIncidentView') {
       return deserialize<_iot3u54s.ConsoleIncidentView>(data['data']);
+    }
+    if (dataClassName == 'ConsoleNameChoice') {
+      return deserialize<_i1l4j51g.ConsoleNameChoice>(data['data']);
+    }
+    if (dataClassName == 'ConsoleNameResult') {
+      return deserialize<_i1fp8xk1.ConsoleNameResult>(data['data']);
     }
     if (dataClassName == 'CorrelationGroupPartPreview') {
       return deserialize<_i56gwpgu.CorrelationGroupPartPreview>(data['data']);

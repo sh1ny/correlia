@@ -13,6 +13,7 @@ import 'incident_search.dart';
 
 const _tenant = 'default';
 const _windowLimit = 500;
+const _choiceLimit = 50;
 
 typedef _Row = Map<String, Object?>;
 
@@ -39,6 +40,16 @@ const _latestFirst = 'v.occurred_at DESC NULLS LAST';
 const _joinOwner =
     "LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref";
 const _ownerShown = 'COALESCE(owner.email,i.owner_ref)';
+
+const _joinAlerts = '''JOIN incident_alerts m ON m.incident_id=i.id
+  JOIN alerts a ON a.id=m.alert_id''';
+
+/// Folds the case of [text] alike for every database language.
+///
+/// A language may fold an ASCII letter in its own way, as Turkish does with I.
+String _fold(String text) =>
+    '''(CASE WHEN $text COLLATE "C" ~ '^[\\u0001-\\u007f]*\$'
+    THEN lower($text COLLATE "C") ELSE lower($text) END)''';
 
 /// Reads the bounded incident list and durable changes from one view.
 ///
@@ -122,6 +133,72 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       more: page.more,
       heldBack: page.held,
     );
+  }
+
+  /// Finds the first names of [kind] that start with [prefix].
+  Future<ConsoleNameResult> choices(
+    ConsoleChoiceKind kind,
+    String prefix,
+  ) async {
+    final scope = await _list;
+    final rows = await _sql.query(
+      '''
+      WITH $sourceNames, choice AS (${_names(kind, scope)})
+      SELECT id,label FROM choice
+      WHERE starts_with(${_fold('label')},${_fold('@prefix::text')})
+        OR starts_with(${_fold('term')},${_fold('@prefix::text')})
+      ORDER BY term=@prefix::text DESC,
+        ${_fold('term')}=${_fold('@prefix::text')} DESC,
+        ${_fold('label')} COLLATE "C",id COLLATE "C"
+      LIMIT ${_choiceLimit + 1}
+    ''',
+      {
+        if (kind != .team) 'tenant': _tenant,
+        'prefix': prefix,
+        ...scope.parameters,
+      },
+    );
+    return ConsoleNameResult(
+      items: [
+        for (final row in rows.take(_choiceLimit))
+          ConsoleNameChoice(
+            kind: kind,
+            id: row[0] as String,
+            label: row[1] as String,
+          ),
+      ],
+      more: rows.length > _choiceLimit,
+      accessStamp: scope.accessStamp,
+    );
+  }
+
+  /// Selects `id`, `label` and the exact `term` of each name of [kind] that
+  /// the person may read. Needs [sourceNames].
+  static String _names(ConsoleChoiceKind kind, ListScope scope) {
+    String used(String column, [String join = '']) =>
+        '''
+      SELECT DISTINCT $column AS id FROM incidents i $join
+      CROSS JOIN ${ReadScope.caller}
+      WHERE ${scope.reads('i')} AND i.tenant=@tenant
+        AND i.crossed_version IS NOT NULL''';
+    return switch (kind) {
+      .team =>
+        '''
+      SELECT t.team_id AS id,t.name AS label,t.team_id AS term
+      FROM (SELECT key AS team_id,name FROM team) t
+      CROSS JOIN ${ReadScope.caller} WHERE ${scope.reads('t')}''',
+      .owner =>
+        '''
+      SELECT p.id::text AS id,p.email AS label,p.email AS term
+      FROM (${used('i.owner_ref')}) o
+      JOIN person p ON 'person:'||p.id::text=o.id''',
+      .rule => 'SELECT id,id AS label,id AS term FROM (${used('i.rule_id')}) r',
+      .source =>
+        '''
+      SELECT s.id,COALESCE(names.name,s.id) AS label,s.id AS term
+      FROM (${used('a."sourceInstance"', _joinAlerts)}) s
+      LEFT JOIN source_names names ON names.id=s.id''',
+    };
   }
 
   /// Reads the links of a crossed incident without loading any details of the

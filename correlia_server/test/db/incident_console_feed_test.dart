@@ -85,6 +85,38 @@ void main() {
         int limit = 100,
         PersonRow? by,
       }) => read((r) => r.feed(FeedCursor.parse(cursor), limit), by: by);
+      Future<ConsoleNameResult> choices(
+        ConsoleChoiceKind kind,
+        String prefix, {
+        PersonRow? by,
+      }) => read((r) => r.choices(kind, prefix), by: by);
+
+      /// The IDs that [choices] gives, then `more` when it says so.
+      Future<List<String>> names(
+        ConsoleChoiceKind kind,
+        String prefix, {
+        PersonRow? by,
+      }) async {
+        final found = await choices(kind, prefix, by: by);
+        expect(found.items.map((name) => name.kind), everyElement(kind));
+        return [
+          for (final name in found.items) name.id,
+          if (found.more) 'more',
+        ];
+      }
+
+      /// Adds registered teams by key and name.
+      Future<void> addTeams(Iterable<(String, String)> teams) =>
+          session.db.unsafeExecute(
+            'INSERT INTO team SELECT row->>0,row->>1 '
+            'FROM jsonb_array_elements(@rows::jsonb) row',
+            parameters: QueryParameters.named({
+              'rows': jsonEncode([
+                for (final (key, name) in teams) [key, name],
+              ]),
+            }),
+          );
+
       Future<OperatorIncident> ref(int id) async =>
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(
@@ -1115,6 +1147,148 @@ FROM generate_series(1,50) n;
         expect(ended.rows.map((row) => row.teamKey), everyElement('storage'));
       });
 
+      test('NF6 Beyond the first fifty', () async {
+        final admin = await addReader(session, role: .admin);
+        final cases =
+            jsonDecode(
+                  File('test/fixtures/incident_names.json').readAsStringSync(),
+                )
+                as Map<String, Object?>;
+        List<Map<String, Object?>> listed(String name) =>
+            (cases[name]! as List<Object?>).cast();
+        Future<void> expectCases(String name) async {
+          for (final row in listed(name)) {
+            expect(
+              await names(.team, row['prefix']! as String, by: admin),
+              row['ids'],
+              reason: '$row',
+            );
+          }
+        }
+
+        Iterable<(String, String)> teams(String name) => listed(
+          name,
+        ).map((row) => (row['id']! as String, row['label']! as String));
+        await session.db.unsafeExecute('DELETE FROM team_member');
+        await session.db.unsafeExecute('DELETE FROM team');
+        await addTeams(teams('teams'));
+        expect(await names(.team, '', by: admin), cases['opening']);
+        await expectCases('ascii');
+        await addTeams(teams('accented'));
+        await expectCases('other');
+
+        // 2,000 teams. The reader belongs to 51 with the same name.
+        await addTeams([
+          for (var n = 1; n <= 52; n++) ('support-$n', 'Support'),
+          for (var n = 65; n <= 2000; n++) ('team-$n', 'Team $n'),
+        ]);
+        for (var n = 1; n <= 51; n++) {
+          await grant(viewer, 'support-$n', 'viewer');
+        }
+        final support = [for (var n = 1; n <= 51; n++) 'support-$n']..sort();
+        for (final prefix in ['', 'Support', 'sUPPORT']) {
+          expect(await names(.team, prefix), [...support.take(50), 'more']);
+        }
+        expect(await names(.team, 'support-51'), ['support-51']);
+        expect(await names(.team, 'support-52'), isEmpty);
+        expect(await names(.team, '', by: admin), hasLength(51));
+        expect(await names(.team, 'team-2000', by: admin), ['team-2000']);
+        await grant(viewer, support.last, null);
+        expect(await names(.team, 'Support'), support.take(50));
+
+        // Only the last of 20,000 people owns an incident.
+        await session.db.unsafeExecute(
+          'INSERT INTO person("authUserId",email,role,active) '
+          "SELECT gen_random_uuid(),'p'||lpad(n::text,5,'0')||'@example.test',"
+          "'viewer',true FROM generate_series(1,20000) n",
+        );
+        final last = (await session.db.unsafeQuery(
+          "SELECT id::text FROM person WHERE email='p20000@example.test'",
+        )).single[0];
+        await put([
+          {'id': 1, 'owner': 'person:$last', 'rule': 'disk'},
+          {'id': 2, 'owner': 'person:$last', 'rule': 'disk-pressure'},
+          {'id': 3, 'owner': 'old-machine', 'rule': 'Disk'},
+          {'id': 4, 'owner': '$last'},
+        ]);
+        for (final prefix in ['', 'P2', 'p20000@example.test']) {
+          expect(await names(.owner, prefix), [last]);
+        }
+        expect(await names(.owner, 'old'), isEmpty);
+        expect(await names(.rule, 'disk'), ['disk', 'Disk', 'disk-pressure']);
+        expect((await names(.rule, 'Disk')).first, 'Disk');
+
+        // Each source once, whatever the number of its placements.
+        for (var n = 0; n < 4; n++) {
+          final name = 'alert-$n';
+          await place(1, name, active: n.isEven);
+          await place(2, name);
+          await session.db.unsafeExecute(
+            'UPDATE alerts SET "sourceInstance"=\'${namedSource(n % 2)}\' '
+            "WHERE summary='$name'",
+          );
+        }
+        await publishSourceNames(session, {
+          namedSource(0): 'monitor-west',
+          namedSource(3): 'monitor-unused',
+        }, enabled: false);
+        final found = await choices(.source, '');
+        expect(
+          [for (final name in found.items) (name.id, name.label)],
+          [
+            (namedSource(1), namedSource(1)),
+            (namedSource(0), 'monitor-west'),
+          ],
+        );
+        for (final prefix in ['Monitor', namedSource(0)]) {
+          expect(await names(.source, prefix), [namedSource(0)]);
+        }
+        expect(
+          await names(.source, namedSource(1).toUpperCase()),
+          [namedSource(1)],
+        );
+      });
+
+      test('NF10 A grant changes during a lookup', () async {
+        await put([
+          {'id': 1, 'team': 'blue', 'rule': 'hidden'},
+        ]);
+        await grant(viewer, 'blue', 'viewer');
+        Future<List<Object?>> told(IncidentConsoleReader r) async => [
+          for (final kind in ConsoleChoiceKind.values)
+            '${await r.choices(kind, '')}',
+        ];
+        final before = await read(told);
+        expect('$before', allOf(contains('"blue"'), contains('"hidden"')));
+
+        final taken = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          // The first statement fixes what the whole read can see.
+          await sql.query('SELECT 1');
+          taken.complete();
+          await release.future;
+          return told(IncidentConsoleReader(sql, teamReader(viewer)));
+        });
+        try {
+          await taken.future;
+          await grant(viewer, 'blue', null);
+          final between = '${await read(told)}';
+          for (final name in ['blue', 'hidden']) {
+            expect(between, isNot(contains(name)));
+          }
+        } finally {
+          release.complete();
+        }
+        expect(await held, before);
+        expect(
+          (await choices(.team, '')).accessStamp,
+          (await snapshot()).accessStamp,
+        );
+        await grant(viewer, 'blue', 'viewer');
+        expect(await read(told), before);
+      });
+
       test('SG7-G Quiet or concurrent changes', () async {
         final alex = await person('alex.group');
         for (final team in ['blue', 'twin']) {
@@ -2030,6 +2204,7 @@ FROM generate_series(1,50) n;
         final reads = <String, Future<Object> Function()>{
           'snapshot': snapshot,
           'feed': () => feed('v1.0.0'),
+          'choices': () => choices(.team, ''),
           'members': () => reader.run(
             session,
             (sql) => IncidentMemberReader(

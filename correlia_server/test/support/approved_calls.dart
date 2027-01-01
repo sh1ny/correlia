@@ -44,6 +44,7 @@ const approvedCalls = <String, CallRule>{
   'firstAdmin.claim': .open,
   'firstAdmin.requestCode': .open,
   'icinga2Stream.status': .tool,
+  'incidentConsole.choices': .read,
   'incidentConsole.feed': .read,
   'incidentConsole.members': .read,
   'incidentConsole.refresh': .read,

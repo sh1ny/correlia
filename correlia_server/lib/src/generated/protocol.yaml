@@ -18,6 +18,7 @@ icinga2Stream:
 incidentConsole:
   - snapshot:
   - feed:
+  - choices:
   - members:
   - refresh:
 incidentOperator:

@@ -69,7 +69,7 @@ installation admin [creates the teams](sign-in.md#manage-teams). Without teams e
 Correlia's own notices and private notes have stricter rules, which the lists below give.
 
 Correlia applies these rules to the snapshots and feeds of `alertConsole` and
-`incidentConsole`, to `members` and `refresh`, and to stored events in the
+`incidentConsole`, to `choices`, `members` and `refresh`, and to stored events in the
 [rule simulator](ingest-pipeline.md#simulate-rules-against-an-event):
 
 - An incident without a team is readable by everyone who is signed in. An incident
@@ -120,8 +120,8 @@ These gaps remain:
 
 ## When a person's roles change
 
-`alertConsole.snapshot()`, `alertConsole.feed()` and `incidentConsole.snapshot()` return an
-`accessStamp`. In `incidentConsole.feed()` it is inside `window`. The stamp stands for the
+`alertConsole.snapshot()`, `alertConsole.feed()`, `incidentConsole.snapshot()` and
+`incidentConsole.choices()` return an `accessStamp`. In `incidentConsole.feed()` it is inside `window`. The stamp stands for the
 person, their installation role and all their team roles. Every API process gives the same
 stamp for the same roles, also when the list is empty. It is not a secret and gives no
 access. Do not send it back.
@@ -371,6 +371,32 @@ are observed times, not the time an activity entry was recorded. Older data is n
 The browser receives only the fields needed for display: no credential, note,
 raw alert payload, internal lock key or rule body. Grouping values that appear
 on-screen do not go into console access errors, logs or output messages.
+
+### Incident names
+
+`incidentConsole.choices(kind, prefix)` finds the teams, people, rules and sources that the person
+can filter incidents by:
+
+```json
+{"kind": "team", "prefix": "stor"}
+```
+
+| `kind` | What the answer can contain |
+|---|---|
+| `team` | Every team whose incidents the person may read, also one without incidents. |
+| `owner` | People who own a readable incident, by email address, also people who no longer have access. |
+| `rule` | Opening rules of readable incidents. |
+| `source` | Sources of the current and past alerts in readable incidents. |
+
+- Only incidents that have reached their threshold count, whatever the list shows at the moment.
+- `items` holds at most 50 names with their `kind`, `id` and `label`. `more` is true if others match.
+  Type more of the name to reach them. `accessStamp` is the [stamp of the lists](#when-a-persons-roles-change).
+- `prefix` is plain text that starts the name, the key of a team or the ID of a source. An empty one matches
+  all names. Upper and lower case do not matter for A to Z. For other letters the locale of the database decides.
+- An exact key, ID or address comes first. The others follow by name and then by ID.
+- A prefix can have up to 254 characters and no control characters. A wrong one gives HTTP 400 and the code
+  `invalid_choices`, without the text. The call uses one of the two read places of the process, so it can also
+  answer `console_read_busy` or `console_read_failed`.
 
 ### Incident list query
 

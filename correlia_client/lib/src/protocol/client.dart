@@ -12,6 +12,8 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'package:correlia_client/src/protocol/alert_snapshot.dart' as _iwtce40m;
+import 'package:correlia_client/src/protocol/console_choice_kind.dart'
+    as _iprd6ptg;
 import 'package:correlia_client/src/protocol/console_incident_feed.dart'
     as _is3mhv3q;
 import 'package:correlia_client/src/protocol/console_incident_member_refresh.dart'
@@ -22,6 +24,8 @@ import 'package:correlia_client/src/protocol/console_incident_query.dart'
     as _i4wzpmwz;
 import 'package:correlia_client/src/protocol/console_incident_snapshot.dart'
     as _idamnoci;
+import 'package:correlia_client/src/protocol/console_name_result.dart'
+    as _ivn2g9st;
 import 'package:correlia_client/src/protocol/current_person.dart' as _iayg33a8;
 import 'package:correlia_client/src/protocol/feed_page.dart' as _ic2oo2k5;
 import 'package:correlia_client/src/protocol/feed_wake_up.dart' as _in8k0z4e;
@@ -287,6 +291,22 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
       'cursor': cursor,
       'limit': limit,
       'query': query,
+    },
+  );
+
+  /// Returns the first 50 names of [kind] that start with [prefix].
+  ///
+  /// Only names that the person may read take part. A wrong prefix is refused
+  /// before the read takes a place.
+  _ida.Future<_ivn2g9st.ConsoleNameResult> choices(
+    _iprd6ptg.ConsoleChoiceKind kind,
+    String prefix,
+  ) => caller.callServerEndpoint<_ivn2g9st.ConsoleNameResult>(
+    'incidentConsole',
+    'choices',
+    {
+      'kind': kind,
+      'prefix': prefix,
     },
   );
 

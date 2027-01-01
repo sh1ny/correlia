@@ -1,0 +1,12 @@
+### What a name in an incident filter menu stands for.
+enum: ConsoleChoiceKind
+serialized: byName
+values:
+  ### The team that the incident belongs to.
+  - team
+  ### The person who acknowledged the incident.
+  - owner
+  ### The rule that opened the incident.
+  - rule
+  ### The monitor of a current or past alert of the incident.
+  - source
