@@ -80,7 +80,13 @@ const _calls = {
   ('', 'deadLetter'): {'list', 'status', 'replay', 'replayBatch'},
   ('', 'firstAdmin'): {'requestCode', 'claim'},
   ('', 'icinga2Stream'): {'status'},
-  ('', 'incidentConsole'): {'snapshot', 'feed', 'members', 'refresh'},
+  ('', 'incidentConsole'): {
+    'snapshot',
+    'feed',
+    'choices',
+    'members',
+    'refresh',
+  },
   ('', 'incidentOperator'): {
     'acknowledge',
     'unacknowledge',

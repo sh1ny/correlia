@@ -240,6 +240,187 @@ class AppLocalizationsEn extends AppLocalizations {
       'Groups open incidents. The group of the incident that comes first in the chosen order is at the top.';
 
   @override
+  String nameChoice(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Team',
+        'owner': 'Owner',
+        'rule': 'Rule',
+        'other': 'Source',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String nameAny(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Any team',
+        'owner': 'Any owner',
+        'rule': 'Any rule',
+        'other': 'Any source',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get teamMine => 'My teams';
+
+  @override
+  String get teamMineNote => 'where you are a member';
+
+  @override
+  String get teamNone => 'No team';
+
+  @override
+  String get ownerMe => 'Acknowledged by me';
+
+  @override
+  String get ownerFree => 'Not acknowledged';
+
+  @override
+  String nameChosen(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Chosen team',
+        'owner': 'Chosen person',
+        'rule': 'Chosen rule',
+        'other': 'Chosen source',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String nameGone(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Team not available',
+        'owner': 'Person not available',
+        'rule': 'Rule not available',
+        'other': 'Source not available',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String nameWithKey(String name, String key) {
+    return '$name, key $key';
+  }
+
+  @override
+  String sourceUnnamed(String id) {
+    return 'ID $id';
+  }
+
+  @override
+  String nameFind(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Find a team',
+        'owner': 'Find a person',
+        'rule': 'Find a rule',
+        'other': 'Find a source',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String nameHint(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Team name or key',
+        'owner': 'Email address',
+        'rule': 'Rule name',
+        'other': 'Source name or ID',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String nameNote(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'Any team includes incidents without a team.',
+        'owner':
+            'The person who acknowledged the incident. Any owner includes incidents that nobody acknowledged.',
+        'rule': 'The rule that opened the incident.',
+        'other':
+            'Finds incidents with at least one alert from this source, current or past.',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get namesLoading => 'Loading names';
+
+  @override
+  String get namesSearching => 'Looking for more names';
+
+  @override
+  String get namesBusy => 'The server is busy. The names did not load.';
+
+  @override
+  String get namesFailed => 'The names did not load.';
+
+  @override
+  String get namesOffline => 'Names appear when the connection is back.';
+
+  @override
+  String namesMore(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'the name or key',
+        'owner': 'the address',
+        'rule': 'the name',
+        'other': 'the name or ID',
+      },
+    );
+    return 'First 50 shown. Type more of $_temp0.';
+  }
+
+  @override
+  String namesNone(String kind) {
+    String _temp0 = intl.Intl.selectLogic(
+      kind,
+      {
+        'team': 'There is no team to choose yet.',
+        'owner': 'There is no person to choose yet.',
+        'rule': 'There is no rule to choose yet.',
+        'other': 'There is no source to choose yet.',
+      },
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String namesUnmatched(String text) {
+    return 'Nothing starts with \"$text\".';
+  }
+
+  @override
+  String nameLong(int count) {
+    return 'Use at most 254 characters. This text has $count.';
+  }
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
   String get clearFilters => 'Clear filters';
 
   @override

@@ -1,0 +1,9 @@
+### One exact team, person, rule or source to filter incidents by.
+class: ConsoleNameChoice
+immutable: true
+fields:
+  kind: ConsoleChoiceKind
+  ### The team key, person ID, rule ID or source ID.
+  id: String
+  ### The name to show. The ID of a source that has no name.
+  label: String

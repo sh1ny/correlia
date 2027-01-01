@@ -1,0 +1,8 @@
+### The first names of one kind that the caller may see.
+class: ConsoleNameResult
+fields:
+  items: List<ConsoleNameChoice>
+  ### Whether more names match than [items] holds.
+  more: bool
+  ### The same stamp as on a list under the same rights.
+  accessStamp: String

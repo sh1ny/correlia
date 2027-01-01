@@ -85,6 +85,38 @@ void main() {
         int limit = 100,
         PersonRow? by,
       }) => read((r) => r.feed(FeedCursor.parse(cursor), limit), by: by);
+      Future<ConsoleNameResult> choices(
+        ConsoleChoiceKind kind,
+        String prefix, {
+        PersonRow? by,
+      }) => read((r) => r.choices(kind, prefix), by: by);
+
+      /// The IDs that [choices] gives, then `more` when it says so.
+      Future<List<String>> names(
+        ConsoleChoiceKind kind,
+        String prefix, {
+        PersonRow? by,
+      }) async {
+        final found = await choices(kind, prefix, by: by);
+        expect(found.items.map((name) => name.kind), everyElement(kind));
+        return [
+          for (final name in found.items) name.id,
+          if (found.more) 'more',
+        ];
+      }
+
+      /// Adds registered teams by key and name.
+      Future<void> addTeams(Iterable<(String, String)> teams) =>
+          session.db.unsafeExecute(
+            'INSERT INTO team SELECT row->>0,row->>1 '
+            'FROM jsonb_array_elements(@rows::jsonb) row',
+            parameters: QueryParameters.named({
+              'rows': jsonEncode([
+                for (final (key, name) in teams) [key, name],
+              ]),
+            }),
+          );
+
       Future<OperatorIncident> ref(int id) async =>
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(
@@ -270,6 +302,10 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         ConsoleIncidentSeverity severity = .any,
         ConsoleIncidentSort sort = .severity,
         ConsoleIncidentGroup? group,
+        String? team,
+        String? owner,
+        String? rule,
+        String? source,
       }) => ConsoleIncidentQuery(
         status: status,
         severity: severity,
@@ -278,6 +314,35 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         from: from,
         until: until,
         group: group,
+        team: team,
+        owner: owner,
+        rule: rule,
+        source: source,
+      );
+
+      /// The matches of [query], with both counts right and the selected names.
+      Future<(List<String>, List<String>?)> found(
+        ConsoleIncidentQuery query, {
+        PersonRow? by,
+      }) async {
+        final list = await snapshot(query: query, by: by);
+        expect(
+          list.matchedOpen! + list.matchedEnded!,
+          list.rows.length,
+          reason: '$query',
+        );
+        return (
+          [...ids(list)]..sort(),
+          list.selectedNames
+              ?.map((name) => '${name.kind.name} ${name.id} ${name.label}')
+              .toList(),
+        );
+      }
+
+      /// Makes source [n] the source of the alert with [summary].
+      Future<void> from(int n, String summary) => session.db.unsafeExecute(
+        'UPDATE alerts SET "sourceInstance"=\'${namedSource(n)}\' '
+        "WHERE summary='$summary'",
       );
 
       /// The open and ended matches after the four totals.
@@ -1113,6 +1178,526 @@ FROM generate_series(1,50) n;
         );
         expect(ended.groupCounts, isEmpty);
         expect(ended.rows.map((row) => row.teamKey), everyElement('storage'));
+      });
+
+      test('NF3 Assignments and shortcuts', () async {
+        final admin = await addReader(session, role: .admin);
+        final gone = await person('gone');
+        final me = '${viewer.id}';
+        await put([
+          {'id': 1, 'team': 'storage', 'owner': 'person:${admin.id}'},
+          {'id': 2, 'team': 'network'},
+          {'id': 3, 'owner': 'person:$me'},
+          {'id': 4, 'team': 'none', 'owner': 'person:${gone.id}'},
+          {'id': 5, 'team': 'mine', 'owner': me},
+          {
+            'id': 6,
+            'opened': 100,
+            'parts': [part('disk')],
+          },
+          {'id': 7, 'owner': 'person:${namedSource(9)}'},
+          {'id': 8, 'team': 'network', 'owner': 'person:${me.toUpperCase()}'},
+          {'id': 9, 'status': 'resolved'},
+          {
+            'id': 10,
+            'opened': 100,
+            'owner': 'machine',
+            'parts': [part('disk')],
+          },
+        ]);
+        await grant(admin, 'storage', 'viewer');
+        await grant(viewer, 'network', 'operator');
+        await session.db.unsafeExecute(
+          "UPDATE person SET active=false WHERE email='gone@example.test'",
+        );
+        await session.db.unsafeExecute(
+          "UPDATE team SET name='No team' WHERE key IN ('none','network')",
+        );
+        // The team of an alert decides nothing here.
+        await place(2, 'alert');
+        await session.db.unsafeExecute("UPDATE alerts SET team_id='storage'");
+
+        final disk = search(
+          'disk',
+          from: '1970-01-01T00:01:40Z',
+          until: '1970-01-01T00:01:41Z',
+          group: .team,
+          team: 'none',
+          owner: 'free',
+        );
+        for (final (query, readers) in [
+          (search(null, team: 'mine'), [(admin, '1'), (viewer, '2 8')]),
+          (
+            search(null, team: 'none'),
+            [(admin, '10 3 6 7 9'), (viewer, '10 3 6 7 9')],
+          ),
+          (search(null, team: 'key:storage'), [(admin, '1'), (viewer, '')]),
+          (search(null, team: 'key:none'), [(admin, '4'), (viewer, '')]),
+          (search(null, team: 'key:mine'), [(admin, '5')]),
+          (search(null, team: 'key:Storage'), [(admin, '')]),
+          (search(null, owner: 'me'), [(admin, '1'), (viewer, '3')]),
+          (search(null, owner: me), [(admin, '3'), (viewer, '3')]),
+          (search(null, owner: 'free'), [(admin, '2 6 9'), (viewer, '2 6 9')]),
+          (search(null, owner: '${gone.id}'), [(admin, '4'), (viewer, '')]),
+          (search(null, owner: namedSource(9)), [(admin, ''), (viewer, '')]),
+          (disk, [(admin, '6'), (viewer, '6')]),
+        ]) {
+          for (final (by, matches) in readers) {
+            final (rows, _) = await found(query, by: by);
+            expect(rows.join(' '), matches, reason: '$query ${by.role}');
+          }
+        }
+        expect((await snapshot(query: disk)).groupCounts, {'6': 1});
+      });
+
+      test('NF4 Rule and member identity', () async {
+        await put([
+          {'id': 1, 'rule': 'disk', 'severity': 'error'},
+          {'id': 2, 'rule': 'disk-pressure'},
+          {'id': 3, 'rule': 'disk'},
+        ]);
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET group_namespace='${namedSource(0)}'",
+        );
+        for (final (incident, source, name, active) in [
+          (1, 0, 'first', false),
+          (1, 0, 'second', false),
+          (1, 1, 'needle', true),
+          (3, 1, 'third', true),
+        ]) {
+          await place(incident, name, active: active);
+          await from(source, name);
+        }
+        // Only source 1 is still configured.
+        await publishSourceNames(session, {namedSource(1): 'west'});
+        final gone = 'source ${namedSource(0)} ${namedSource(0)}';
+        final west = 'source ${namedSource(1)} west';
+        for (final (query, rows, names) in [
+          (search(null, rule: 'disk'), '1 3', ['rule disk disk']),
+          (search(null, rule: 'Disk'), '', isEmpty),
+          (search(null, source: namedSource(0)), '1', [gone]),
+          (search(null, source: namedSource(1)), '1 3', [west]),
+          (search(null, source: namedSource(2)), '', isEmpty),
+          (
+            search(null, source: namedSource(0), rule: 'disk-pressure'),
+            '',
+            ['rule disk-pressure disk-pressure', gone],
+          ),
+          (search('needle', source: namedSource(0)), '1', [gone]),
+          (search('third', source: namedSource(0)), '', [gone]),
+        ]) {
+          final (matches, selected) = await found(query);
+          expect(matches.join(' '), rows, reason: '$query');
+          expect(selected, names, reason: '$query');
+        }
+        for (final (text, source, reason) in [
+          (null, 0, isEmpty),
+          ('needle', 0, {'1': true}),
+          ('second', 1, {'1': false}),
+        ]) {
+          final list = await snapshot(
+            query: search(text, source: namedSource(source)),
+          );
+          expect(list.summaryMatches, reason);
+        }
+      });
+
+      test('NF5 Both paths and the cut', () async {
+        final owner = 'person:${viewer.id}';
+        await put([
+          for (var n = 0; n < 501; n++)
+            {
+              'id': 3000 + n,
+              'team': 'full',
+              'severity': 'warning',
+              'peak': 'warning',
+              'opened': 9000 - n,
+              'changed': 9000 - n,
+              'owner': owner,
+              'rule': 'disk',
+              'parts': [part('app')],
+            },
+          // Each misses one restriction and would come before all matches.
+          for (var n = 0; n < 1000; n++)
+            {
+              'id': 5000 + n,
+              'team': n % 5 == 0 ? 'other' : 'full',
+              'severity': n % 5 == 1 ? 'info' : 'critical',
+              'opened': n % 5 == 2 ? 20000 : 9100,
+              'changed': 9100,
+              'owner': n % 5 == 3 ? null : owner,
+              'rule': n % 5 == 4 ? 'disk-pressure' : 'disk',
+              'parts': [part('app')],
+            },
+        ]);
+        await grant(viewer, 'full', 'viewer');
+        await grant(viewer, 'other', 'viewer');
+        await place(3000, 'shared');
+        await from(0, 'shared');
+        await session.db.unsafeExecute(
+          'INSERT INTO incident_alerts(incident_id,alert_id,rule_id,active,'
+          'severity,first_joined_seconds,first_joined_nanos,last_joined_seconds,'
+          'last_joined_nanos,left_seconds,left_nanos,join_seq) '
+          "SELECT i.id,alert_id,i.rule_id,false,'warning',0,0,0,0,1,0,i.id "
+          'FROM incidents i,incident_alerts WHERE i.id<>3000',
+        );
+        Future<void> cut(int open, List<String> ended) async {
+          for (final text in [null, 'app']) {
+            for (final source in [null, namedSource(0)]) {
+              for (final (index, sort) in ConsoleIncidentSort.values.indexed) {
+                Future<ConsoleIncidentSnapshot> read(
+                  ConsoleIncidentStatus status,
+                ) => snapshot(
+                  query: search(
+                    text,
+                    status: status,
+                    severity: .warning,
+                    until: '1970-01-01T02:35:00Z',
+                    sort: sort,
+                    group: ConsoleIncidentGroup.values[index],
+                    team: 'key:full',
+                    owner: '${viewer.id}',
+                    rule: 'disk',
+                    source: source,
+                  ),
+                );
+                final reason = '$open $text $source ${sort.name}';
+                final list = await read(.all);
+                expect(ids(list), [
+                  for (var n = 0; n < 500; n++) '${3000 + n}',
+                ], reason: reason);
+                expect(
+                  counts(list),
+                  (1000 + open, ended.length, 0, 0, open, ended.length),
+                  reason: reason,
+                );
+                expect(list.groupCounts, {
+                  for (var n = 0; n < open && n < 500; n++) '${3000 + n}': open,
+                }, reason: reason);
+                final past = await read(.ended);
+                expect(ids(past), ended, reason: reason);
+                expect(past.groupCounts, isEmpty);
+              }
+            }
+          }
+        }
+
+        await cut(501, const []);
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET status='closed' WHERE id IN (3499,3500)",
+        );
+        await cut(499, ['3499', '3500']);
+      });
+
+      test('NF9 No hidden competitors', () async {
+        Map<String, Object?> incident(int id, String? team, String name) => {
+          'id': id,
+          'team': team,
+          'rule': '$name-rule',
+          'severity': 'error',
+          'peak': 'error',
+        };
+        final blue = await person('blue');
+        final green = await person('green');
+        await put([
+          {...incident(1, 'blue', 'blue'), 'owner': 'person:${blue.id}'},
+          {...incident(2, null, 'public'), 'status': 'resolved'},
+          // Readable, but below its threshold.
+          {...incident(3, null, 'waiting'), 'hidden': true},
+        ]);
+        await place(1, 'blue');
+        await from(0, 'blue');
+        await place(3, 'waiting');
+        await from(1, 'waiting');
+        await grant(viewer, 'blue', 'viewer');
+        await publishSourceNames(session, {namedSource(0): 'west'});
+        final values = [
+          for (final name in ['blue', 'green', 'absent'])
+            search(null, team: 'key:$name'),
+          for (final id in [blue.id, green.id, namedSource(9)])
+            search(null, owner: '$id'),
+          for (final name in ['blue', 'green', 'waiting', 'absent'])
+            search(null, rule: '$name-rule'),
+          for (var n = 0; n < 4; n++) search(null, source: namedSource(n)),
+          for (final text in [null, 'e']) ...[
+            search(text, team: 'mine'),
+            search(text, team: 'none', group: .rule),
+            search(text, owner: 'free', source: namedSource(0)),
+          ],
+        ];
+        Future<List<Object?>> seen() async => [
+          for (final query in values)
+            (await snapshot(query: query)).toJson()..remove('cursor'),
+          for (final kind in ConsoleChoiceKind.values)
+            for (final prefix in ['', 'b', 'blue', 'w', 'abcdef'])
+              (await choices(kind, prefix)).toJson(),
+        ];
+        final before = await seen();
+        expect(
+          [
+            for (final query in values.take(14))
+              (await found(query)).$2!.length,
+          ],
+          [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+        );
+
+        await put([
+          for (var n = 0; n < 60; n++)
+            {...incident(100 + n, 'green', 'a$n'), 'peak': 'critical'},
+          {...incident(200, 'green', 'green'), 'owner': 'person:${green.id}'},
+          {...incident(201, 'green', 'blue'), 'owner': 'person:${blue.id}'},
+          {...incident(202, 'green', 'green'), 'hidden': true},
+          {...incident(203, null, 'green'), 'tenant': 'other'},
+        ]);
+        await session.db.unsafeExecute(
+          "UPDATE team SET name='blue' WHERE key='green'",
+        );
+        for (final (index, incident) in [200, 201, 203].indexed) {
+          await place(incident, 'hidden-$index');
+          await from(index == 0 ? 2 : 0, 'hidden-$index');
+        }
+        await place(3, 'waiting too');
+        await from(3, 'waiting too');
+        await publishSourceNames(session, {
+          namedSource(0): 'west',
+          namedSource(1): 'west',
+          namedSource(2): 'west',
+        });
+        expect(await seen(), before);
+      });
+
+      test('NF11 Quiet and empty windows', () async {
+        final owner = await person('ada');
+        await put([
+          {
+            'id': 1,
+            'team': 'blue',
+            'owner': 'person:${owner.id}',
+            'rule': 'disk',
+            'severity': 'warning',
+            'changed': 0,
+          },
+          {'id': 2, 'severity': 'critical', 'changed': 0},
+        ]);
+        await place(1, 'alert');
+        await from(0, 'alert');
+        await grant(viewer, 'blue', 'viewer');
+        await publishSourceNames(session, {namedSource(0): 'west'});
+        await waitForSetupActivity();
+        final end = (await snapshot()).cursor;
+        final chosen = search(
+          null,
+          severity: .critical,
+          team: 'key:blue',
+          owner: '${owner.id}',
+          rule: 'disk',
+          source: namedSource(0),
+        );
+
+        /// Expects [names] on an empty window, whatever the call.
+        Future<void> shows(
+          ConsoleIncidentQuery query,
+          List<String>? names, [
+          int rows = 0,
+        ]) async {
+          Object ledger(ConsoleIncidentFeed page) => [
+            [for (final entry in page.entries) entry.toJson()],
+            [for (final row in page.updates) row.toJson()],
+            (page.more, page.heldBack, page.window.cursor),
+          ];
+          for (final cursor in ['v1.0.0', end]) {
+            final (list, page, plain) = await read(
+              (r) async => (
+                await r.snapshot(query),
+                await r.feed(FeedCursor.parse(cursor), 100, query),
+                await r.feed(FeedCursor.parse(cursor), 100),
+              ),
+            );
+            for (final window in [list, page.window]) {
+              expect(window.rows, hasLength(rows));
+              expect(
+                window.selectedNames
+                    ?.map((n) => '${n.kind.name} ${n.id} ${n.label}')
+                    .toList(),
+                names,
+              );
+              expect(window.accessStamp, plain.window.accessStamp);
+            }
+            expect(plain.window.selectedNames, isNull);
+            expect(ledger(page), ledger(plain));
+          }
+        }
+
+        List<String> names(String team, String source) => [
+          'team blue $team',
+          'owner ${owner.id} ada@example.test',
+          'rule disk disk',
+          'source ${namedSource(0)} $source',
+        ];
+        await shows(chosen, names('blue', 'west'));
+        await session.db.unsafeExecute("UPDATE team SET name='Renamed'");
+        await session.db.unsafeExecute(
+          "UPDATE person SET active=false WHERE id='${owner.id}'",
+        );
+        await publishSourceNames(session, {namedSource(0): 'east'});
+        await shows(chosen, names('Renamed', 'east'));
+        await shows(search(null, severity: .critical), null, 1);
+        for (final (team, holder) in [
+          ('mine', null),
+          ('none', 'me'),
+          (null, 'free'),
+        ]) {
+          await shows(
+            search('absent', team: team, owner: holder),
+            const [],
+          );
+        }
+        await addTeams([('quiet-team', 'Quiet')]);
+        await session.db.unsafeExecute(
+          "UPDATE incidents SET owner_ref=NULL,team_id='quiet-team' WHERE id=1",
+        );
+        await shows(chosen, ['team blue Renamed']);
+        await grant(viewer, 'blue', null);
+        await shows(chosen, const []);
+      });
+
+      test('NF6 Beyond the first fifty', () async {
+        final admin = await addReader(session, role: .admin);
+        final cases =
+            jsonDecode(
+                  File('test/fixtures/incident_names.json').readAsStringSync(),
+                )
+                as Map<String, Object?>;
+        List<Map<String, Object?>> listed(String name) =>
+            (cases[name]! as List<Object?>).cast();
+        Future<void> expectCases(String name) async {
+          for (final row in listed(name)) {
+            expect(
+              await names(.team, row['prefix']! as String, by: admin),
+              row['ids'],
+              reason: '$row',
+            );
+          }
+        }
+
+        Iterable<(String, String)> teams(String name) => listed(
+          name,
+        ).map((row) => (row['id']! as String, row['label']! as String));
+        await session.db.unsafeExecute('DELETE FROM team_member');
+        await session.db.unsafeExecute('DELETE FROM team');
+        await addTeams(teams('teams'));
+        expect(await names(.team, '', by: admin), cases['opening']);
+        await expectCases('ascii');
+        await addTeams(teams('accented'));
+        await expectCases('other');
+
+        // 2,000 teams. The reader belongs to 51 with the same name.
+        await addTeams([
+          for (var n = 1; n <= 52; n++) ('support-$n', 'Support'),
+          for (var n = 65; n <= 2000; n++) ('team-$n', 'Team $n'),
+        ]);
+        for (var n = 1; n <= 51; n++) {
+          await grant(viewer, 'support-$n', 'viewer');
+        }
+        final support = [for (var n = 1; n <= 51; n++) 'support-$n']..sort();
+        for (final prefix in ['', 'Support', 'sUPPORT']) {
+          expect(await names(.team, prefix), [...support.take(50), 'more']);
+        }
+        expect(await names(.team, 'support-51'), ['support-51']);
+        expect(await names(.team, 'support-52'), isEmpty);
+        expect(await names(.team, '', by: admin), hasLength(51));
+        expect(await names(.team, 'team-2000', by: admin), ['team-2000']);
+        await grant(viewer, support.last, null);
+        expect(await names(.team, 'Support'), support.take(50));
+
+        // Only the last of 20,000 people owns an incident.
+        await session.db.unsafeExecute(
+          'INSERT INTO person("authUserId",email,role,active) '
+          "SELECT gen_random_uuid(),'p'||lpad(n::text,5,'0')||'@example.test',"
+          "'viewer',true FROM generate_series(1,20000) n",
+        );
+        final last = (await session.db.unsafeQuery(
+          "SELECT id::text FROM person WHERE email='p20000@example.test'",
+        )).single[0];
+        await put([
+          {'id': 1, 'owner': 'person:$last', 'rule': 'disk'},
+          {'id': 2, 'owner': 'person:$last', 'rule': 'disk-pressure'},
+          {'id': 3, 'owner': 'old-machine', 'rule': 'Disk'},
+          {'id': 4, 'owner': '$last'},
+        ]);
+        for (final prefix in ['', 'P2', 'p20000@example.test']) {
+          expect(await names(.owner, prefix), [last]);
+        }
+        expect(await names(.owner, 'old'), isEmpty);
+        expect(await names(.rule, 'disk'), ['disk', 'Disk', 'disk-pressure']);
+        expect((await names(.rule, 'Disk')).first, 'Disk');
+
+        // Each source once, whatever the number of its placements.
+        for (var n = 0; n < 4; n++) {
+          final name = 'alert-$n';
+          await place(1, name, active: n.isEven);
+          await place(2, name);
+          await from(n % 2, name);
+        }
+        await publishSourceNames(session, {
+          namedSource(0): 'monitor-west',
+          namedSource(3): 'monitor-unused',
+        }, enabled: false);
+        final found = await choices(.source, '');
+        expect(
+          [for (final name in found.items) (name.id, name.label)],
+          [
+            (namedSource(1), namedSource(1)),
+            (namedSource(0), 'monitor-west'),
+          ],
+        );
+        for (final prefix in ['Monitor', namedSource(0)]) {
+          expect(await names(.source, prefix), [namedSource(0)]);
+        }
+        expect(
+          await names(.source, namedSource(1).toUpperCase()),
+          [namedSource(1)],
+        );
+      });
+
+      test('NF10 A grant changes during a lookup', () async {
+        await put([
+          {'id': 1, 'team': 'blue', 'rule': 'hidden'},
+        ]);
+        await grant(viewer, 'blue', 'viewer');
+        Future<List<Object?>> told(IncidentConsoleReader r) async => [
+          for (final kind in ConsoleChoiceKind.values)
+            '${await r.choices(kind, '')}',
+        ];
+        final before = await read(told);
+        expect('$before', allOf(contains('"blue"'), contains('"hidden"')));
+
+        final taken = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          // The first statement fixes what the whole read can see.
+          await sql.query('SELECT 1');
+          taken.complete();
+          await release.future;
+          return told(IncidentConsoleReader(sql, teamReader(viewer)));
+        });
+        try {
+          await taken.future;
+          await grant(viewer, 'blue', null);
+          final between = '${await read(told)}';
+          for (final name in ['blue', 'hidden']) {
+            expect(between, isNot(contains(name)));
+          }
+        } finally {
+          release.complete();
+        }
+        expect(await held, before);
+        expect(
+          (await choices(.team, '')).accessStamp,
+          (await snapshot()).accessStamp,
+        );
+        await grant(viewer, 'blue', 'viewer');
+        expect(await read(told), before);
       });
 
       test('SG7-G Quiet or concurrent changes', () async {
@@ -2030,6 +2615,7 @@ FROM generate_series(1,50) n;
         final reads = <String, Future<Object> Function()>{
           'snapshot': snapshot,
           'feed': () => feed('v1.0.0'),
+          'choices': () => choices(.team, ''),
           'members': () => reader.run(
             session,
             (sql) => IncidentMemberReader(

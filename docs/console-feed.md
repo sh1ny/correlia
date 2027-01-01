@@ -69,7 +69,7 @@ installation admin [creates the teams](sign-in.md#manage-teams). Without teams e
 Correlia's own notices and private notes have stricter rules, which the lists below give.
 
 Correlia applies these rules to the snapshots and feeds of `alertConsole` and
-`incidentConsole`, to `members` and `refresh`, and to stored events in the
+`incidentConsole`, to `choices`, `members` and `refresh`, and to stored events in the
 [rule simulator](ingest-pipeline.md#simulate-rules-against-an-event):
 
 - An incident without a team is readable by everyone who is signed in. An incident
@@ -120,8 +120,8 @@ These gaps remain:
 
 ## When a person's roles change
 
-`alertConsole.snapshot()`, `alertConsole.feed()` and `incidentConsole.snapshot()` return an
-`accessStamp`. In `incidentConsole.feed()` it is inside `window`. The stamp stands for the
+`alertConsole.snapshot()`, `alertConsole.feed()`, `incidentConsole.snapshot()` and
+`incidentConsole.choices()` return an `accessStamp`. In `incidentConsole.feed()` it is inside `window`. The stamp stands for the
 person, their installation role and all their team roles. Every API process gives the same
 stamp for the same roles, also when the list is empty. It is not a secret and gives no
 access. Do not send it back.
@@ -220,17 +220,25 @@ displayed members. A related incident number links to that incident only if
 it is in the current list.
 
 Above the list you choose which incidents it shows and in which order. A list narrower than
-680 px keeps the four choices behind **Filters**. That width grows with the text size of the browser.
+680 px keeps these choices behind **Filters**. That width grows with the text size of the browser.
 
 | Choice | Values |
 |---|---|
 | Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
 | Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
+| Team | **Any team**, **My teams**, **No team** or one team |
+| Owner | **Any owner**, **Acknowledged by me**, **Not acknowledged** or one person |
+| Rule | **Any rule** or the rule that opened the incident |
+| Source | **Any source** or the source of any current or past alert in the incident |
 | Order | **Most severe first**, **Newest first**, **Last change first** |
 | Group | **Not grouped**, **By team**, **By rule**, **By owner** |
 
 - A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
-  status, severity, search and opening time and keeps the order and the group.
+  every other choice, the search and the opening time and keeps the order and the group.
+- Team, Owner, Rule and Source show at most 50 names. Type the start of a name to find the others. For a team you
+  can also type the key, and for a source the ID. Your text changes the list only when you select a name.
+- If the name of a team does not match its key, the key stands beside it. A chosen name that you may not read or
+  that does not exist shows as not available, for example **Team not available**.
 - Severity compares the current severity of an open incident and the peak severity of an ended one, so
   a resolved incident can match **Critical only** although its row now shows no severity.
   Unknown counts as below warning.
@@ -372,6 +380,38 @@ The browser receives only the fields needed for display: no credential, note,
 raw alert payload, internal lock key or rule body. Grouping values that appear
 on-screen do not go into console access errors, logs or output messages.
 
+### Incident names
+
+`incidentConsole.choices(kind, prefix)` finds the teams, people, rules and sources that the person
+can filter incidents by:
+
+```json
+{"kind": "team", "prefix": "stor"}
+```
+
+| `kind` | What the answer can contain |
+|---|---|
+| `team` | Every team whose incidents the person may read, also one without incidents. |
+| `owner` | People who own a readable incident, by email address, also people who no longer have access. |
+| `rule` | Opening rules of readable incidents. |
+| `source` | Sources of the current and past alerts in readable incidents. |
+
+- Only incidents that have reached their threshold count, whatever the list shows at the moment.
+- `items` holds at most 50 names with their `kind`, `id` and `label`. `more` is true if others match.
+  Type more of the name to reach them. `accessStamp` is the [stamp of the lists](#when-a-persons-roles-change).
+- `prefix` is plain text that starts the name, the key of a team or the ID of a source. An empty one matches
+  all names. Upper and lower case do not matter for A to Z. For other letters the locale of the database decides.
+- An exact key, ID or address comes first. The others follow by name and then by ID.
+- A prefix can have up to 254 characters and no control characters. A wrong one gives HTTP 400 and the code
+  `invalid_choices`, without the text. The call uses one of the two read places of the process, so it can also
+  answer `console_read_busy` or `console_read_failed`.
+- The console does not repeat a busy call by itself. The menu offers **Try again**. This happens often when many
+  people read at once. In a test with 30 open lists and a change every second, 10 of 45 calls returned names,
+  and 6 of 45 while five of the lists also searched for a text.
+- Sources cost the most, because the server looks at every alert of the readable incidents. With 25,000 incidents
+  and a million alert links, one call took about 0.2 to 0.3 seconds, and a list filtered by a source with most
+  of the alerts took about 0.1 seconds longer for an admin. That is not a promise.
+
 ### Incident list query
 
 Both list calls take an optional `query`. It has three required fields:
@@ -460,6 +500,30 @@ incidents of error and above, newest first:
   **Not grouped** works at once. To go back, restore and reload the earlier console before the servers.
   Grouped links show "This link does not work" until you upgrade again. Grouping stores
   nothing and changes no table.
+- `team`, `owner`, `rule` and `source` are optional too. Each keeps only the incidents that match one exact
+  value, and together with the other fields all of them must match:
+
+  | Field | Values |
+  |---|---|
+  | `team` | `mine` for the teams in which the caller has a role, `none` for incidents without a team, or `key:` and the exact team key, such as `key:storage`. |
+  | `owner` | `me`, `free` for incidents that nobody has acknowledged, or a person's ID. |
+  | `rule` | The ID of the opening rule. |
+  | `source` | The ID of the source of any current or past alert in the incident. |
+
+  ```json
+  {"query": {"status": "open", "severity": "any", "sort": "newest", "team": "key:storage", "owner": "free"}}
+  ```
+
+- Get the IDs from [`choices`](#incident-names). `mine` and `me` mean whoever makes the call. An installation admin
+  reads every team, but `mine` gives only the teams they belong to. An owner who is not a known person matches no ID.
+- `selectedNames` gives the current name of each chosen ID that the caller may read, also when no incident matches.
+  The server always sends it for these fields, also when it is empty. `mine`, `none`, `me` and `free` have no entry.
+- An ID that does not exist and one that the caller may not read get the same answer: no matches and no name.
+- A wrong value gives `invalid_team`, `invalid_owner`, `invalid_rule` or `invalid_source`, in this order and
+  after the errors above.
+- If you sent one of the four and the answer has no `selectedNames`, the server is older and ignored it. Do not use
+  that answer. Upgrade all servers before the consoles, and go back in the opposite order. Until then a list with
+  these filters shows an error. The filters store nothing and change no table.
 - Rights apply before the search and before groups are counted, so a match, a count or an error never tells about an incident or
   alert the person cannot read. The text itself has less protection. In the console it is part of
   the address, so it stays in the browser history and in every shared link. A server or proxy that

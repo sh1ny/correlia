@@ -45,6 +45,7 @@ List<_Call> _protected(int incident) => [
     'incidentConsole/feed',
     {'cursor': 'bad-cursor', 'limit': 10, 'query': _wrongQuery},
   ),
+  (.viewer, 'incidentConsole/choices', {'kind': 'team', 'prefix': 'bad\n'}),
   (.viewer, 'incidentConsole/members', {'incidentId': 'bad-id'}),
   (
     .viewer,
@@ -508,6 +509,24 @@ Future<void> _expectReads(
     expect(list['matchedOpen'], found.length);
   }
 
+  final teams = persona.isAdmin ? {'red', 'blue', 'green'} : persona.teams.keys;
+  for (final (kind, names) in [
+    ('team', teams),
+    ('owner', const <String>{}),
+    ('rule', const {'r'}),
+    ('source', const {'test'}),
+  ]) {
+    final found = await read('incidentConsole.choices', {
+      'kind': kind,
+      'prefix': '',
+    });
+    expect(column(found['items'], 'id'), names, reason: kind);
+    expect(
+      (found['more'], found['accessStamp']),
+      (false, alerts['accessStamp']),
+    );
+  }
+
   final live = await read('alertConsole.feed', start);
   expect(column(live['alerts'], 'summary'), sees);
 
@@ -565,6 +584,46 @@ Future<void> _expectReads(
       persona.tools ? (200, null) : (400, 'Console access denied'),
       reason: '${persona.name} $call',
     );
+  }
+}
+
+/// Runs [body] while two calls of [read] hold both places of the incident
+/// reads. A round counts only when both still waited for the table afterwards.
+Future<void> _whileFull(
+  SignInProcess p,
+  Future<RawReply> Function() read,
+  Future<void> Function() body,
+) async {
+  final pg = await p.operator.connect();
+  final locker = await p.operator.connect();
+  Future<int> waiting() async =>
+      (await pg.execute(
+            'SELECT count(*) FROM pg_locks '
+            "WHERE relation='incidents'::regclass AND NOT granted",
+          )).single[0]!
+          as int;
+  for (var held = false; !held;) {
+    final locked = Completer<void>();
+    final release = Completer<void>();
+    final lock = locker.runTx((tx) async {
+      await tx.execute('LOCK TABLE incidents IN ACCESS EXCLUSIVE MODE');
+      locked.complete();
+      await release.future;
+    });
+    await locked.future;
+    var settled = 0;
+    final reads = [
+      for (var n = 0; n < 2; n++) read().whenComplete(() => settled++),
+    ];
+    try {
+      while (settled == 0 && await waiting() < 2) {}
+      await body();
+      held = await waiting() == 2;
+    } finally {
+      release.complete();
+      await lock;
+      await Future.wait(reads);
+    }
   }
 }
 
@@ -915,7 +974,7 @@ void main() {
 
       final open = callsWhere((rule) => rule == .open);
       final protected = callsWhere((rule) => rule != .open);
-      expect(protected, hasLength(32));
+      expect(protected, hasLength(33));
       expect(
         {
           for (final (_, path, _) in _protected(0)) path.replaceAll('/', '.'),
@@ -1099,7 +1158,6 @@ void main() {
     'SG9 ID-5 before list work',
     () => withSignInProcess((p) async {
       final child = await p.start();
-      final pg = await p.operator.connect();
       final viewer = await p.join(child, 'viewer', PersonRole.viewer);
       final gone = await p.join(child, 'gone', PersonRole.viewer);
       await (await p.admin(child)).remove('gone@example.test');
@@ -1201,39 +1259,283 @@ void main() {
         }
       }
 
-      // The same while two reads hold both places. A round counts only when
-      // both still waited for the table afterwards.
-      final locker = await p.operator.connect();
-      Future<int> waiting() async =>
-          (await pg.execute(
-                'SELECT count(*) FROM pg_locks '
-                "WHERE relation='incidents'::regclass AND NOT granted",
-              )).single[0]!
-              as int;
-      for (var held = false; !held;) {
-        final locked = Completer<void>();
-        final release = Completer<void>();
-        final lock = locker.runTx((tx) async {
-          await tx.execute('LOCK TABLE incidents IN ACCESS EXCLUSIVE MODE');
-          locked.complete();
-          await release.future;
-        });
-        await locked.future;
-        var settled = 0;
-        final reads = [
-          for (var n = 0; n < 2; n++)
-            send(
-              paths.first,
-              const {'q': 'a'},
-              token: viewer.token,
-            ).whenComplete(() => settled++),
-        ];
-        while (settled == 0 && await waiting() < 2) {}
-        await refuseAll();
-        held = await waiting() == 2;
-        release.complete();
-        await lock;
-        await Future.wait(reads);
+      await _whileFull(
+        p,
+        () => send(paths.first, const {'q': 'a'}, token: viewer.token),
+        refuseAll,
+      );
+    }),
+  );
+
+  test(
+    'NF2 Validate decoded requests',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      const person = 'abcdef00-0000-4000-8000-00000000000a';
+      const bad = {
+        'q': 'le\nak',
+        'from': 'leak',
+        'team': 'leak',
+        'owner': 'leak',
+        'rule': 'leak leak',
+        'source': 'leak',
+      };
+      const good = {
+        'q': 'a',
+        'from': '2026-12-30T13:10:00Z',
+        'until': '2026-12-30T13:10:00Z',
+      };
+      final refused = <(Map<String, Object?>, String)>[
+        (bad, 'invalid_q'),
+        ({...bad, 'q': 'a'}, 'invalid_from'),
+        ({...bad, ...good}, 'until_not_after_from'),
+        for (final field in ['team', 'owner', 'rule', 'source'])
+          (
+            {...bad, 'q': null, 'from': null}..removeWhere(
+              (name, _) => switch (field) {
+                'owner' => name == 'team',
+                'rule' => name == 'team' || name == 'owner',
+                'source' => name != 'source',
+                _ => false,
+              },
+            ),
+            'invalid_$field',
+          ),
+        for (final team in [
+          '',
+          'key:',
+          'key: ',
+          'Mine',
+          'storage',
+          ' key:a',
+          'key:a\u0085',
+          'key:a\ud800',
+          'key:${'x' * 129}',
+        ])
+          ({'team': team}, 'invalid_team'),
+        for (final id in [
+          '',
+          person.toUpperCase(),
+          person.replaceAll('-', ''),
+          '{$person}',
+          '$person\n',
+          ' $person',
+        ]) ...[
+          ({'owner': id}, 'invalid_owner'),
+          ({'source': id}, 'invalid_source'),
+        ],
+        ({'owner': 'person:$person'}, 'invalid_owner'),
+        ({'source': 'free'}, 'invalid_source'),
+        for (final rule in ['', '-a', 'a b', 'é', 'a\n', 'x' * 65])
+          ({'rule': rule}, 'invalid_rule'),
+      ];
+      const paths = [
+        ('incidentConsole/snapshot', <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+      ];
+      Future<RawReply> send(
+        (String, Map<String, Object?>) path,
+        Map<String, Object?> more,
+      ) => _send(child, (
+        .viewer,
+        path.$1,
+        {
+          ...path.$2,
+          'query': {..._query, ...more},
+        },
+      ), viewer.token);
+      Future<void> refuse(List<(Map<String, Object?>, String)> refused) async {
+        for (final path in paths) {
+          final replies = await Future.wait([
+            for (final (more, _) in refused) send(path, more),
+          ]);
+          for (final (index, reply) in replies.indexed) {
+            final (more, code) = refused[index];
+            expect(reply.status, 400, reason: '$more');
+            expect(jsonDecode(reply.body), {
+              'className': 'IncidentConsoleException',
+              'data': {
+                '__className__': 'IncidentConsoleException',
+                'code': code,
+              },
+            }, reason: '$more');
+          }
+        }
+      }
+
+      await refuse(refused);
+      // The two reads give up after two seconds, so only the first of each.
+      await _whileFull(
+        p,
+        () => send(paths.first, const {}),
+        () => refuse(refused.sublist(0, 7)),
+      );
+      for (final path in paths) {
+        for (final more in [
+          {'team': 'mine', 'owner': 'me'},
+          {'team': 'none', 'owner': 'free'},
+          for (final key in ['mine', ' a:+ ', '\u{1d4d0}' * 128])
+            {'team': 'key:$key', 'owner': person},
+          {'rule': 'A${'._-z' * 15}123', 'source': person},
+        ]) {
+          var reply = await send(path, more);
+          // Only a slow machine uses up the time limit of so small a read.
+          while (_answer(reply) == 'console_read_failed') {
+            reply = await send(path, more);
+          }
+          expect(reply.status, 200, reason: '$more ${reply.body}');
+          expect(reply.body, contains('"selectedNames":[]'));
+        }
+        for (final field in ['team', 'owner', 'rule', 'source']) {
+          for (final wrong in <Object>[
+            1,
+            true,
+            ['leak'],
+            {'leak': 1},
+          ]) {
+            final reply = await send(path, {field: wrong});
+            expect(reply.status, anyOf(400, 500), reason: '$field $wrong');
+            expect(reply.body, isNot(contains('rows')));
+          }
+        }
+      }
+    }),
+  );
+
+  test(
+    'NF7 Bound the request',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      Future<RawReply> send(Object? kind, Object? prefix) => _send(child, (
+        .viewer,
+        'incidentConsole/choices',
+        {'kind': kind, 'prefix': prefix},
+      ), viewer.token);
+      await _whileFull(
+        p,
+        () => _send(child, (
+          .viewer,
+          'incidentConsole/snapshot',
+          const {},
+        ), viewer.token),
+        () async {
+          for (final kind in ['team', 'owner', 'rule', 'source']) {
+            for (final prefix in [
+              'leak\n',
+              'leak\u0000',
+              'leak\u007f',
+              'leak\u0085',
+              'leak\ud800',
+              'x' * 255,
+              '\u{1d4d0}' * 255,
+            ]) {
+              final reply = await send(kind, prefix);
+              expect(reply.status, 400);
+              expect(jsonDecode(reply.body), {
+                'className': 'IncidentConsoleException',
+                'data': {
+                  '__className__': 'IncidentConsoleException',
+                  'code': 'invalid_choices',
+                },
+              });
+            }
+          }
+        },
+      );
+      for (final prefix in ['', ' ', 'x' * 254, '\u{1d4d0}' * 254]) {
+        var reply = await send('team', prefix);
+        // Only a slow machine uses up the time limit of so small a read.
+        while (_answer(reply) == 'console_read_failed') {
+          reply = await send('team', prefix);
+        }
+        expect(reply.status, 200, reason: reply.body);
+      }
+      for (final (kind, prefix) in [
+        ('host', 'leak'),
+        ('Team', 'leak'),
+        ('', 'leak'),
+        (1, 'leak'),
+        (null, 'leak'),
+        ('team', 1),
+        ('team', null),
+        ('team', ['leak']),
+      ]) {
+        final reply = await send(kind, prefix);
+        expect(reply.status, anyOf(400, 500), reason: '$kind $prefix');
+        for (final name in ['items', 'accessStamp', 'leak']) {
+          expect(reply.body, isNot(contains(name)), reason: '$kind $prefix');
+        }
+      }
+    }),
+  );
+
+  test(
+    'NF14 Old calls and new admission',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final id = await operatorIncident(pg);
+      await pg.execute(
+        'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+        'crossed_nanos=0 WHERE id=$id',
+      );
+      await pg.execute(teamIncident(id, 'blue'));
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      final gone = await p.join(child, 'gone', PersonRole.viewer);
+      await pg.execute(teamGrant(viewer.id, 'blue', 'viewer'));
+      await (await p.admin(child)).remove('gone@example.test');
+
+      const old = {'status': 'all', 'severity': 'any', 'sort': 'severity'};
+      for (final (path, input) in [
+        ('incidentConsole/snapshot', const <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+      ]) {
+        for (final query in [null, old]) {
+          final reply = await _send(child, (
+            .viewer,
+            path,
+            {...input, 'query': query},
+          ), viewer.token);
+          expect(reply.status, 200, reason: reply.body);
+          expect(reply.body, contains('"ruleId":"r"'));
+          expect(reply.body, isNot(contains('selectedNames')));
+        }
+      }
+
+      const call = (
+        PersonRole.viewer,
+        'incidentConsole/choices',
+        {'kind': 'team', 'prefix': ''},
+      );
+      final found = await p
+          .client(child, viewer.token)
+          .incidentConsole
+          .choices(.team, '');
+      expect(
+        [for (final name in found.items) (name.kind, name.id, name.label)],
+        [(ConsoleChoiceKind.team, 'blue', 'blue')],
+      );
+      expect(found.more, isFalse);
+      expect(
+        jsonDecode((await _send(child, call, viewer.token)).body),
+        jsonDecode(jsonEncode(found.toJsonForProtocol())),
+      );
+      for (final token in [null, 'nonsense', gone.token]) {
+        final reply = await _send(child, call, token);
+        expect(reply.status, 401, reason: reply.body);
+        expect(reply.body, isNot(contains('blue')));
+      }
+      // Neither another spelling nor the admin's own search opens with it.
+      for (final path in ['incidentConsole/Choices', 'teams/search']) {
+        final reply = await _send(child, (
+          .viewer,
+          path,
+          {'kind': 'team', 'prefix': 'blue'},
+        ), viewer.token);
+        expect(reply.status, isNot(200));
+        expect(reply.body, isNot(contains('blue')));
       }
     }),
   );

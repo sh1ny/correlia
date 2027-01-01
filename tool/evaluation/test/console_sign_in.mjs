@@ -519,7 +519,7 @@ async function keepsChoices(person) {
   assert.equal(await steps(), before + 1, 'one choice is one history step');
   await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
   // Each key press moves to the next stop that a person can see, in both directions.
-  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Group: Not grouped', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Group: Not grouped', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', 'Team: Any team', 'Owner: Any owner', 'Rule: Any rule', 'Source: Any source', /^Incident \d+, Open/];
   await person.field('Search incidents').click();
   for (const stop of stops.slice(1)) {
     await press('Tab');
@@ -601,10 +601,98 @@ async function keepsChoices(person) {
   await team.waitFor();
   await choice('Severity: Critical only').waitFor();
   // A heading is no stop of its own.
-  await choice('Order: Most severe first').focus();
+  await choice('Source: Any source').focus();
   await press('Tab');
   await page.waitForFunction(element => element.contains(document.activeElement), await row.elementHandle());
   console.log('  a grouping kept its address and its heading through Back, Forward and reload');
+}
+
+/** Chooses names with the keyboard, without an answer and on a phone. */
+async function choosesNames(browser, person) {
+  const { page } = person;
+  const { keyboard } = page;
+  const unnamed = `ID ${source}`;
+  const option = (name, on = page) => on.getByRole('menuitemradio', { name, exact: true });
+  const focused = async (locator, on = page) =>
+    on.waitForFunction(element => element.contains(document.activeElement), await locator.elementHandle());
+  const choices = '**/incidentConsole/choices';
+  await person.reload(() => person.visit('/incidents'));
+  await person.type('Search incidents', 'draft');
+
+  await person.button('Rule: Any rule').focus();
+  await keyboard.press('Enter');
+  const rule = person.field('Find a rule');
+  await option('same-alertname').waitFor();
+  await person.takesKeys(rule);
+  await keyboard.type('sme');
+  await keyboard.press('ArrowLeft');
+  await keyboard.press('ArrowLeft');
+  await keyboard.type('a');
+  await keyboard.press('ArrowRight');
+  await keyboard.type('x');
+  assert.equal(await rule.inputValue(), 'samxe', 'Left and Right move the cursor of the browser');
+  await person.sees('Nothing starts with "samxe".');
+  await keyboard.press('Backspace');
+  await option('same-alertname').waitFor();
+  await keyboard.press('ArrowDown');
+  await focused(option('same-alertname'));
+  await keyboard.press('Enter');
+  await page.waitForURL(`${consoleUrl}/incidents?rule=same-alertname`);
+  await focused(person.button('Rule: same-alertname'));
+  assert.equal(await person.holds('Search incidents'), 'draft', 'a name keeps what is typed elsewhere');
+
+  // A lost request can be repeated. Tab visits the field, the button and the choice, and then leaves.
+  await page.route(choices, route => route.abort());
+  await person.button('Source: Any source').focus();
+  await keyboard.press('Enter');
+  await person.sees('The names did not load.');
+  const find = person.field('Find a source');
+  await person.takesKeys(find);
+  await keyboard.press('Tab');
+  await focused(person.button('Try again'));
+  await page.unroute(choices);
+  await keyboard.press('Enter');
+  await option(unnamed).waitFor();
+  await person.takesKeys(find);
+  await keyboard.press('Tab');
+  await focused(option('Any source'));
+  await keyboard.press('Shift+Tab');
+  await person.takesKeys(find);
+  await keyboard.press('Shift+Tab');
+  await focused(person.button('Source: Any source'));
+  await option(unnamed).waitFor({ state: 'detached' });
+  await keyboard.press('Enter');
+  await option(unnamed).click();
+  const link = `/incidents?rule=same-alertname&source=${source}`;
+  await page.waitForURL(consoleUrl + link);
+  await person.button(`Source: ${unnamed}`).waitFor();
+  await page.goBack();
+  await person.button('Source: Any source').waitFor();
+  await page.goForward();
+  await person.button(`Source: ${unnamed}`).waitFor();
+  await person.reload();
+  await person.button('Rule: same-alertname').waitFor();
+  await person.button(`Source: ${unnamed}`).waitFor();
+  await person.sees('Filtered: 1 of 1 open', false);
+
+  // On a phone the field never has the focus by itself, so no keyboard covers the names.
+  const cookies = await person.context.cookies();
+  const phone = await Reader.open(browser, link, to => to.context().addCookies(cookies), { viewport: { width: 390, height: 844 } });
+  let answer;
+  const asked = new Promise(seen => phone.page.route(choices, async route => {
+    if (route.request().method() === 'POST') await new Promise(go => { answer = go; seen(); });
+    await route.continue();
+  }));
+  await phone.page.getByRole('button', { name: /^Filters/ }).click();
+  await phone.button('Rule: same-alertname').click();
+  await asked;
+  await focused(option('same-alertname', phone.page), phone.page);
+  answer();
+  await phone.page.getByText('Loading names').first().waitFor({ state: 'detached' });
+  await focused(option('same-alertname', phone.page), phone.page);
+  await option('same-alertname', phone.page).and(phone.page.locator('[aria-checked=true]')).waitFor();
+  await phone.context.close();
+  console.log('  names were typed, chosen, repeated after a lost request and kept by a link; a phone focused the choice, not the field');
 }
 
 /** Searches and sets opening times as a person does, in four time zones with a fixed clock. */
@@ -689,6 +777,10 @@ async function losesTeam(install, admin, person) {
   await person.reload();
   await row.waitFor();
   await group('Team Storage').waitFor();
+  await person.button('Team: Any team').click();
+  await person.page.getByRole('menuitemradio', { name: 'Storage', exact: true }).click();
+  await person.page.waitForURL(`${consoleUrl}/incidents?q=teamonly&group=team&team=key:storage`);
+  await row.waitFor();
   await person.type('Search incidents', 'draft');
   await person.sees('Search is not applied yet.', false);
   await allowed('teams/setMember', { key: 'storage', email: reader, role: 'remove' });
@@ -696,8 +788,25 @@ async function losesTeam(install, admin, person) {
   await group('Team Storage').waitFor({ state: 'detached' });
   await person.sees('No incident matches the filters');
   assert.equal(await person.holds('Search incidents'), 'teamonly', 'other rights drop the draft');
-  assert.equal(person.page.url(), `${consoleUrl}/incidents?q=teamonly&group=team`);
-  console.log('  a lost team removed its incident and the draft, and kept the address');
+  await person.button('Team: Team not available').click();
+  await person.sees('There is no team to choose yet.');
+  assert.equal(await person.page.getByText('Storage').count(), 0, 'the lost name is gone');
+  assert.equal(person.page.url(), `${consoleUrl}/incidents?q=teamonly&group=team&team=key:storage`);
+
+  // The admin sees every team, here more than fit.
+  for (let n = 10; n < 30; n++) await allowed('teams/create', { key: `team-${n}`, name: `Group ${n}` });
+  await admin.reload(() => admin.visit('/incidents'));
+  await admin.button('Team: Any team').click();
+  const last = admin.page.getByRole('menuitemradio', { name: 'Storage', exact: true });
+  await last.waitFor();
+  await admin.takesKeys(admin.field('Find a team'));
+  await admin.page.keyboard.press('ArrowDown');
+  await admin.page.keyboard.press('End');
+  await admin.page.waitForFunction(element => element.contains(document.activeElement), await last.elementHandle());
+  const [name, { height }] = [await last.boundingBox(), admin.page.viewportSize()];
+  assert.ok(name.y > 0 && name.y + name.height <= height, 'the last name came into view');
+  await admin.page.keyboard.press('Escape');
+  console.log('  a lost team removed its incident, its name and the draft, and kept the address; the last of 21 names came into view');
 }
 
 async function prove(engine) {
@@ -748,7 +857,11 @@ async function prove(engine) {
     await install.sendAlert('BeforeDisconnect');
     await person.sees('BeforeDisconnect', false);
     await searches(browser, person);
+    await choosesNames(browser, person);
     await keepsChoices(person);
+    await person.button('Team: Any team').click();
+    await person.page.getByRole('menuitemradio', { name: 'No team', exact: true }).click();
+    await person.button('Team: No team').waitFor();
     await person.page.getByRole('link', { name: /^Alerts/ }).click();
     await person.sees('BeforeDisconnect', false);
     const lost = person.sockets.length;
@@ -762,7 +875,14 @@ async function prove(engine) {
     // The new search waits until the server has said again who this is.
     await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('Offline');
-    const [calls, late] = [person.requests.length, 'severity=critical&q=reconnect&group=team'];
+    await person.button('Team: No team').click();
+    await person.sees('Names appear when the connection is back.');
+    const none = person.page.getByRole('menuitemradio', { name: 'No team', exact: true, checked: true });
+    await person.page.waitForFunction(element => element.contains(document.activeElement), await none.elementHandle());
+    assert.ok(await person.field('Find a team').isDisabled());
+    await person.page.keyboard.press('Escape');
+    await none.waitFor({ state: 'detached' });
+    const [calls, late] = [person.requests.length, 'severity=critical&q=reconnect&group=team&team=none'];
     await person.type('Search incidents', 'reconnect');
     await person.page.keyboard.press('Enter');
     await person.page.waitForURL(`${consoleUrl}/incidents?${late}`);
@@ -852,7 +972,8 @@ async function prove(engine) {
 
     codes.push((await signIn(install, person)).code);
     await person.shows(reader, 'operator');
-    await person.reload(() => person.visit('/incidents?severity=critical'));
+    await person.reload(() => person.visit('/incidents?severity=critical&team=none'));
+    await person.button('Team: No team').waitFor();
     await person.sees('AfterReconnect', false);
     await person.button('Severity: Critical only').waitFor();
     assert.equal((await admin.call('people/remove', { email: reader })).status, 200);
@@ -863,6 +984,7 @@ async function prove(engine) {
     await person.isSignedOut(reads);
     assert.equal(await person.page.getByText('AfterReconnect').count(), 0, 'the rows are gone');
     assert.equal(await person.button('Severity: Critical only').count(), 0, 'the choices are gone');
+    assert.equal(await person.button('Team: No team').count(), 0, 'the names are gone');
     assert.equal(await person.person(), 401);
     assert.equal((await admin.call('people/invite', { email: reader, role: 'viewer' })).status, 200);
     codes.push((await signIn(install, person)).code);

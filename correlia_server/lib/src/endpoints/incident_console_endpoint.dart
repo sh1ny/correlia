@@ -58,6 +58,24 @@ class IncidentConsoleEndpoint extends Endpoint {
     );
   }
 
+  /// Returns the first 50 names of [kind] that start with [prefix].
+  ///
+  /// Only names that the person may read take part. A wrong prefix is refused
+  /// before the read takes a place.
+  Future<ConsoleNameResult> choices(
+    Session session,
+    ConsoleChoiceKind kind,
+    String prefix,
+  ) async {
+    await People.admit(session);
+    IncidentSearch.checkPrefix(prefix);
+    final reader = OperatorRuntime.readerOf(session);
+    return _budget.run(
+      session,
+      (sql) => IncidentConsoleReader(sql, reader).choices(kind, prefix),
+    );
+  }
+
   /// Returns a page through one incident's accepted membership interval.
   Future<ConsoleIncidentMembers> members(
     Session session,

@@ -10,6 +10,8 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_server/src/generated/console_choice_kind.dart'
+    as _i46fdzqr;
 import 'package:correlia_server/src/generated/console_incident_query.dart'
     as _i55zdtj5;
 import 'package:correlia_server/src/generated/person_role.dart' as _iqfgl2vy;
@@ -474,6 +476,33 @@ class Endpoints extends _is.EndpointDispatch {
                         params['cursor'],
                         params['limit'],
                         query: params['query'],
+                      ),
+        ),
+        'choices': _is.MethodConnector(
+          name: 'choices',
+          params: {
+            'kind': _is.ParameterDescription(
+              name: 'kind',
+              type: _is.getType<_i46fdzqr.ConsoleChoiceKind>(),
+              nullable: false,
+            ),
+            'prefix': _is.ParameterDescription(
+              name: 'prefix',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .choices(
+                        session,
+                        params['kind'],
+                        params['prefix'],
                       ),
         ),
         'members': _is.MethodConnector(

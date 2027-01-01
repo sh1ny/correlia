@@ -62,6 +62,7 @@ ConsoleIncidentSnapshot window(
   int? matchedEnded,
   Map<String, bool>? reasons,
   Map<String, int>? groupCounts,
+  List<ConsoleNameChoice>? names,
   int hiddenOpen = 0,
   int hiddenResolved = 0,
   bool hasRules = true,
@@ -76,6 +77,7 @@ ConsoleIncidentSnapshot window(
   matchedEnded: matchedEnded,
   summaryMatches: reasons,
   groupCounts: groupCounts,
+  selectedNames: names,
   hiddenOpen: hiddenOpen,
   hiddenResolved: hiddenResolved,
   hasRules: hasRules,
@@ -136,6 +138,21 @@ ConsoleIncidentMembers members(
   linkedElsewhere: elsewhere,
 );
 
+/// An answer with [names] by ID, each with its label.
+ConsoleNameResult nameResult(
+  ConsoleChoiceKind kind,
+  Map<String, String> names, {
+  bool more = false,
+  String stamp = 'a',
+}) => ConsoleNameResult(
+  items: [
+    for (final MapEntry(key: id, value: label) in names.entries)
+      ConsoleNameChoice(kind: kind, id: id, label: label),
+  ],
+  more: more,
+  accessStamp: stamp,
+);
+
 final class FakeIncidentApi implements IncidentConsoleApi {
   ConsoleIncidentSnapshot initial = window([]);
   final feeds = <String>[];
@@ -143,6 +160,13 @@ final class FakeIncidentApi implements IncidentConsoleApi {
   /// The query of every list call, in order.
   final queries = <ConsoleIncidentQuery>[];
   final pages = <Future<ConsoleIncidentFeed> Function()>[];
+
+  /// The kind and the text of every menu request, in order.
+  final lookups = <(ConsoleChoiceKind, String)>[];
+
+  /// Answers a menu request. Without it every menu is empty.
+  Future<ConsoleNameResult> Function(ConsoleChoiceKind kind, String prefix)?
+  names;
   final requests =
       <
         ({
@@ -179,6 +203,16 @@ final class FakeIncidentApi implements IncidentConsoleApi {
     queries.add(query);
     feeds.add(cursor);
     return pages.isEmpty ? changes(initial) : pages.removeAt(0)();
+  }
+
+  @override
+  Future<ConsoleNameResult> choices(
+    ConsoleChoiceKind kind,
+    String prefix,
+  ) async {
+    lookups.add((kind, prefix));
+    return names?.call(kind, prefix) ??
+        ConsoleNameResult(items: [], more: false, accessStamp: 'a');
   }
 
   @override

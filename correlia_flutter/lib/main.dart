@@ -918,6 +918,8 @@ final class _ShellState extends State<_Shell> {
                   visit: widget.incidents.chosen ? null : widget.incidents,
                   clock: lists.incidents.clock,
                   times: LocalTimes(widget.localClock),
+                  lookUp: lists.incidents.lookUp,
+                  names: lists.incidents.window?.selectedNames,
                   onChoose: widget.onChoose,
                   onPending: (pending) => setState(() => _pending = pending),
                 ),

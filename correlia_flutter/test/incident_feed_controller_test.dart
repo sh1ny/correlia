@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
+import 'package:correlia_flutter/src/incident_name_lookup.dart';
 import 'package:correlia_flutter/src/incident_query.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -577,6 +580,7 @@ void main() {
     String stamp = 'a',
     Map<String, bool>? reasons,
     Map<String, int>? groups,
+    List<ConsoleNameChoice>? names,
   }) => window(
     rows,
     open: open,
@@ -584,6 +588,7 @@ void main() {
     matchedEnded: 0,
     reasons: reasons,
     groupCounts: groups,
+    names: names,
     stamp: stamp,
   );
   String? shown() => controller.window?.rows.map((r) => r.id).join(' ');
@@ -1064,6 +1069,393 @@ void main() {
       await flush();
       expect((controller.phase, shown()), (ConsolePhase.live, '1'));
     }
+  });
+
+  test('NF13 Mixed server answers', () async {
+    var accept = true;
+    controller.dispose();
+    controller = IncidentFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+      nextInt: draw,
+      accepts: (_) => accept,
+    );
+    // It ignores the names but knows everything that came before them.
+    ConsoleIncidentSnapshot old([List<ConsoleIncidentView>? rows]) => matches(
+      rows ?? [incident('1')],
+      open: 1,
+      reasons: {},
+      groups: {'1': 1},
+    );
+    final fresh = matches(
+      [incident('2')],
+      reasons: {},
+      groups: {'2': 1},
+      names: [],
+    );
+    api.initial = old();
+    await controller.start();
+    for (final query in [
+      defaultIncidentQuery.copyWith(team: 'mine'),
+      defaultIncidentQuery.copyWith(owner: 'free'),
+      defaultIncidentQuery.copyWith(rule: 'disk', status: .ended),
+      disk.copyWith(source: testSource, group: .rule),
+    ]) {
+      for (final answer in [old(), old([])]) {
+        api.nextSnapshot = () async => answer;
+        controller.show(query);
+        await flush();
+        expect(
+          (controller.phase, shown(), controller.openTotal),
+          (ConsolePhase.error, null, 1),
+          reason: '$query',
+        );
+        // A change of access comes before the missing evidence.
+        accept = false;
+        controller.show(defaultIncidentQuery);
+        controller.show(query);
+        await flush();
+        expect((controller.phase, shown()), (ConsolePhase.live, null));
+        accept = true;
+        controller.show(defaultIncidentQuery);
+      }
+
+      api.nextSnapshot = () async => fresh;
+      controller.show(query);
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      final read = controller.lastRead;
+      now = now.add(const Duration(seconds: 1));
+      api.pages.add(
+        () async => changes(old(), updates: [incident('3')], more: true),
+      );
+      await controller.pull();
+      expect(
+        (controller.phase, shown(), controller.openTotal, controller.lastRead),
+        (ConsolePhase.error, '2', 4, read),
+      );
+      expect(controller.window?.selectedNames, isEmpty);
+      expect(controller.updatedRow('3'), isNull);
+      final snapshots = api.snapshots;
+      timers.fireSafety();
+      await flush();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      expect((api.snapshots, api.queries.last), (snapshots + 1, query));
+      api.nextSnapshot = () async => old();
+      controller.show(defaultIncidentQuery);
+      await flush();
+    }
+  });
+
+  group('NF19 Ignore obsolete lookups', () {
+    /// The menu requests that are not answered yet, oldest first.
+    final asked = <Completer<ConsoleNameResult>>[];
+    late IncidentNameLookup menu;
+    var open = false;
+    void close() {
+      if (open) menu.dispose();
+      open = false;
+    }
+
+    void openMenu([ConsoleChoiceKind kind = .team]) {
+      close();
+      menu = controller.lookUp(kind);
+      open = true;
+    }
+
+    setUp(() async {
+      asked.clear();
+      api
+        ..initial = window([incident('1')])
+        ..names = (_, _) {
+          final answer = Completer<ConsoleNameResult>();
+          asked.add(answer);
+          return answer.future;
+        };
+      await controller.start();
+    });
+    tearDown(close);
+
+    Future<void> answer(
+      Map<String, String> names, {
+      bool more = false,
+      ConsoleChoiceKind kind = .team,
+      String stamp = 'a',
+    }) async {
+      asked
+          .removeAt(0)
+          .complete(nameResult(kind, names, more: more, stamp: stamp));
+      await flush();
+    }
+
+    Future<void> fail(Object error) async {
+      asked.removeAt(0).completeError(error);
+      await flush();
+    }
+
+    /// Ends the pause after the last key. No other timer may be waiting.
+    void pause() {
+      final waiting = timers.timers.where(
+        (t) => t.isActive && t.duration == const Duration(milliseconds: 300),
+      );
+      waiting.single.fire();
+    }
+
+    List<String> texts() => [for (final (_, text) in api.lookups) text];
+    (String, NameStatus) says() =>
+        (menu.names.map((name) => name.id).join(' '), menu.status);
+
+    test('NF19 Ignore obsolete lookups', () async {
+      // Typed while the first request runs: no second one, no unfiltered name.
+      openMenu();
+      expect(says(), ('', NameStatus.loading));
+      menu
+        ..type('s')
+        ..type('su');
+      pause();
+      expect(says(), ('', NameStatus.loading));
+      expect(texts(), ['']);
+      final seen = <String>[];
+      menu.addListener(() => seen.add(says().$1));
+      await answer({'net': 'Network', 'sup': 'Support', 'k': 'Su'});
+      expect(says(), ('sup k', NameStatus.ready));
+      expect(seen.toSet(), {'sup k'});
+      expect(texts(), ['']);
+
+      // A complete first answer serves every later text after the pause.
+      menu.type('sup');
+      expect(says(), ('sup', NameStatus.narrowing));
+      pause();
+      expect(says(), ('sup', NameStatus.ready));
+      menu.type('n');
+      expect(says(), ('', NameStatus.narrowing));
+      pause();
+      expect(says(), ('net', NameStatus.ready));
+      menu.type('');
+      expect(says(), ('net sup k', NameStatus.ready));
+      expect(timers.timers.last.isActive, isFalse);
+      expect(texts(), ['']);
+
+      // Of more than 50 only the server knows the rest, one text at a time.
+      openMenu();
+      await answer({'a1': 'Alpha', 'b1': 'Beta'}, more: true);
+      expect(menu.more, isTrue);
+      menu.type('a');
+      expect((says(), menu.more), (('a1', NameStatus.narrowing), false));
+      pause();
+      expect(texts().skip(1), ['', 'a']);
+      menu.type('b');
+      pause();
+      menu.type('a');
+      expect(texts().skip(1), ['', 'a'], reason: 'one at a time');
+      await answer({'old': 'A from the first time'});
+      expect(says(), ('', NameStatus.narrowing));
+      pause();
+      expect(texts().skip(1), ['', 'a', 'a']);
+      menu.type('ab');
+      pause();
+      menu.type('abc');
+      pause();
+      await fail(IncidentConsoleException(code: 'console_read_busy'));
+      expect(says(), ('', NameStatus.narrowing));
+      expect(texts().skip(1), ['', 'a', 'a', 'abc'], reason: 'newest only');
+      await answer({'abc': 'Abc'}, more: true);
+      expect((says(), menu.more), (('abc', NameStatus.ready), true));
+      menu.type('');
+      expect((says(), menu.more), (('a1 b1', NameStatus.ready), true));
+      expect(timers.timers.last.isActive, isFalse);
+    });
+
+    test('NF19 both sides compare alike', () async {
+      final cases =
+          jsonDecode(
+                File(
+                  '../correlia_server/test/fixtures/incident_names.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, Object?>;
+      Iterable<Map<String, Object?>> rows(String name) =>
+          (cases[name]! as List<Object?>).cast();
+      Map<String, String> names(String name) => {
+        for (final row in rows(name)) '${row['id']}': '${row['label']}',
+      };
+      final teams = names('teams');
+      final all = {
+        for (final id in cases['opening']! as List<Object?>) '$id': teams[id]!,
+      };
+      openMenu();
+      await answer(all);
+      for (final row in rows('ascii')) {
+        menu.type('${row['prefix']}');
+        pause();
+        final ids = (row['ids']! as List<Object?>).join(' ');
+        expect(says(), (ids, NameStatus.ready), reason: '$row');
+      }
+      expect(texts(), ['']);
+
+      // For any other letter the server compares, even in a short list.
+      menu.type('\u00e9');
+      pause();
+      expect(says(), ('', NameStatus.narrowing));
+      await answer({'s1': ' lead'});
+      expect(says(), ('s1', NameStatus.ready));
+      openMenu();
+      await answer({...all, ...names('accented')});
+      menu.type('st');
+      expect(says().$2, NameStatus.narrowing);
+      pause();
+      await answer({'storage': 'Storage'});
+      expect(texts(), ['', '\u00e9', '', 'st']);
+
+      // A person's ID is not something to type, and a source's ID is.
+      for (final (kind, found) in [
+        (ConsoleChoiceKind.owner, ''),
+        (ConsoleChoiceKind.source, testSource),
+      ]) {
+        openMenu(kind);
+        await answer({testSource: 'west@example.test'}, kind: kind);
+        menu.type(testSource.substring(0, 5).toUpperCase());
+        pause();
+        expect(says(), (found, NameStatus.ready), reason: kind.name);
+      }
+    });
+
+    test('NF19 a new visit owes nothing to the last', () async {
+      final read = controller.lastRead;
+      openMenu();
+      menu.type('a');
+      openMenu();
+      expect(timers.timers.last.isActive, isFalse);
+      expect(texts(), ['', ''], reason: 'the server may still be busy');
+      var notified = 0;
+      menu.addListener(() => notified++);
+      await fail(noSession);
+      expect((notified, controller.phase), (0, ConsolePhase.live));
+      await answer({'b': 'B'});
+      expect(says(), ('b', NameStatus.ready));
+
+      // Another choice, or the same through history, ends what was asked.
+      for (final error in [null, noSession]) {
+        openMenu();
+        controller
+          ..show(disk)
+          ..show(defaultIncidentQuery);
+        error == null
+            ? await answer({'late': 'Late'}, stamp: 'other')
+            : await fail(error);
+        expect(says(), ('', NameStatus.loading));
+        expect(controller.phase, ConsolePhase.live);
+      }
+      close();
+      await flush();
+
+      // Offline it keeps the text and asks again once the list is back.
+      openMenu();
+      await answer({'a': 'A', 'b': 'B'});
+      menu.type('b');
+      await api.streams.last.close();
+      expect(says(), ('', NameStatus.offline));
+      menu.type('a');
+      expect(says(), ('', NameStatus.offline));
+      final asks = texts().length;
+      timers.timers.lastWhere((t) => t.isActive).fire();
+      await flush();
+      expect(controller.phase, ConsolePhase.live);
+      expect(texts().skip(asks), ['']);
+      await answer({'a': 'A', 'b': 'B'});
+      expect(says(), ('a', NameStatus.ready));
+      expect(controller.lastRead, read);
+    });
+
+    test('NF19 a lookup leaves the list alone', () async {
+      // A busy menu waits for the reader and not with the list.
+      unawaited(signal());
+      await flush();
+      final wake = timers.timers.last;
+      final draws = drawn;
+      openMenu();
+      for (final (error, status) in [
+        (IncidentConsoleException(code: 'console_read_busy'), NameStatus.busy),
+        (
+          IncidentConsoleException(code: 'console_read_failed'),
+          NameStatus.failed,
+        ),
+        (ServerpodClientNotFound(), NameStatus.failed),
+        (const ServerpodClientNetworkException('offline'), NameStatus.failed),
+      ]) {
+        final asks = texts().length;
+        await fail(error);
+        expect(says(), ('', status), reason: '$error');
+        expect((wake.isActive, drawn), (true, draws));
+        expect(controller.phase, ConsolePhase.live);
+        expect(texts(), hasLength(asks));
+        menu.retry();
+        menu.retry();
+        expect(menu.status, NameStatus.loading);
+        expect(texts(), hasLength(asks + 1));
+      }
+      menu.type('x');
+      await fail(IncidentConsoleException(code: 'console_read_busy'));
+      expect(menu.status, NameStatus.loading);
+      pause();
+      expect(texts().last, 'x', reason: 'a failed first request is no list');
+      await fail(IncidentConsoleException(code: 'console_read_busy'));
+      menu.retry();
+      expect(texts().last, 'x');
+      await answer({'x': 'X'});
+      expect(says(), ('x', NameStatus.ready));
+
+      // A text that the server refuses is not sent.
+      for (final wrong in ['x' * 255, 'a\n', 'a\ud800']) {
+        final asks = texts().length;
+        menu.type('y');
+        menu.type(wrong);
+        expect(timers.timers.last.isActive, isFalse);
+        expect(says(), ('', NameStatus.invalid));
+        expect(texts(), hasLength(asks));
+      }
+      menu.type('\u{1d4d0}' * 254);
+      expect(menu.status, NameStatus.narrowing);
+
+      // Nothing follows a menu that closed or a list that ended.
+      final asks = texts().length;
+      pause();
+      menu.type('z');
+      final timer = timers.timers.last;
+      close();
+      expect(timer.isActive, isFalse);
+      await answer({'z': 'Z'});
+      expect(texts(), hasLength(asks + 1));
+      expect((wake.isActive, api.queries.length), (true, 1));
+      wake.fire();
+      await flush();
+      expect(api.queries, hasLength(2));
+    });
+
+    test('NF19 current rights come before names', () async {
+      final stamps = <String>[];
+      controller.dispose();
+      controller = IncidentFeedController(
+        api: api,
+        timerFactory: timers.create,
+        nextInt: draw,
+        accepts: (stamp) {
+          stamps.add(stamp);
+          return stamp == 'a';
+        },
+      );
+      await controller.start();
+      openMenu();
+      menu.type('b');
+      await answer({'b': 'B'}, stamp: 'b');
+      expect(stamps, ['a', 'b']);
+      expect(says(), ('', NameStatus.loading));
+      openMenu();
+      await fail(noSession);
+      expect(controller.phase, ConsolePhase.denied);
+      expect(says(), ('', NameStatus.loading));
+    });
   });
 
   for (final (name, query) in [

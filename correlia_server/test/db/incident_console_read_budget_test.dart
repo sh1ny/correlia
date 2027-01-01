@@ -95,6 +95,76 @@ void main() {
         });
       }
 
+      test('NF12 Two places and one deadline', () async {
+        final session = builder.build();
+        addTearDown(session.close);
+        await IncidentHarness.reset(session);
+        final person = teamReader(await addReader(session));
+        var elapsed = Duration.zero;
+        final budget = IncidentReadBudget(elapsedForTest: () => elapsed);
+        var started = 0;
+        Future<Object> held(
+          Future<Object> Function(IncidentConsoleReader) read,
+          Completer<void> entered,
+          Future<void> release,
+        ) => budget.run(session, (sql) async {
+          started++;
+          entered.complete();
+          await release;
+          return read(IncidentConsoleReader(sql, person));
+        });
+        Future<Object> menu(IncidentConsoleReader r) =>
+            r.choices(.team, 'leak');
+        Future<Object> list(IncidentConsoleReader r) => r.snapshot();
+
+        for (final (second, third) in [(list, menu), (menu, list)]) {
+          final entered = [Completer<void>(), Completer<void>()];
+          final release = Completer<void>();
+          started = 0;
+          final first = held(list, entered[0], release.future);
+          final last = held(second, entered[1], release.future);
+          try {
+            await Future.wait(entered.map((e) => e.future));
+            await expectLater(
+              held(third, Completer(), release.future),
+              _failure('console_read_busy'),
+            );
+            expect(started, 2);
+          } finally {
+            release.complete();
+            await Future.wait([first, last]);
+          }
+        }
+
+        // An expired menu keeps its place until the driver settles.
+        final entered = [Completer<void>(), Completer<void>()];
+        final releases = [Completer<void>(), Completer<void>()];
+        final expired = expectLater(
+          held(menu, entered[0], releases[0].future),
+          throwsA(
+            isA<IncidentConsoleException>()
+                .having((e) => e.code, 'code', 'console_read_failed')
+                .having((e) => '$e', 'text', isNot(contains('leak'))),
+          ),
+        );
+        final other = held(list, entered[1], releases[1].future);
+        await Future.wait(entered.map((e) => e.future));
+        elapsed = const Duration(seconds: 2);
+        await expectLater(
+          held(menu, Completer(), releases[0].future),
+          _failure('console_read_busy'),
+        );
+        releases[0].complete();
+        await expired;
+        elapsed = Duration.zero;
+        final found =
+            await held(menu, Completer(), releases[0].future)
+                as ConsoleNameResult;
+        expect([...found.items, found.more], [false]);
+        releases[1].complete();
+        await other;
+      });
+
       test('cf26_the_read_deadline_closes_its_transaction', () async {
         final reader = builder.build();
         final writer = builder.build();

@@ -19,3 +19,7 @@ fields:
   ### How many open matches the group of a returned open incident has, by
   ### incident number. Null without grouping and from an older server.
   groupCounts: Map<String, int>?
+  ### The current names of the chosen team, owner, rule and source, as far as
+  ### the caller may read them. Empty for `mine`, `none`, `free` and `me` alone.
+  ### Null without these restrictions and from an older server.
+  selectedNames: List<ConsoleNameChoice>?
