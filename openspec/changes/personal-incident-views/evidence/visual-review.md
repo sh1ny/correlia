@@ -7,9 +7,9 @@ I compared the built console with the approved drawing on 2027-01-02, in headles
 | Path | SHA-256 |
 |---|---|
 | Drawing, `/mnt/f/Dev/study/correlia-personal-views/shots.sha256` | `580357297c2be60ad3ef9db9b5d14ac65ea4bdf4388242a6dd927f1e003487a3` |
-| Pairs, `/mnt/f/Dev/study/correlia-personal-views-build/pictures.sha256` | `88b28dc18b6ff70bb1243a705bd17aa56ee9bfb3df8b1b73827dae77bfa52155` |
-| Overview, `/mnt/f/Dev/study/correlia-personal-views-build/overview.png` | `3503f28f0207dde7dceed6f8259c2bdcd7273b918b2b6ecbff33e74a863716cf` |
-| List of differences, `/mnt/f/Dev/study/correlia-personal-views-build/differences.md` | `bd377367c6c630f4801f9d09da32f5494681dc67ee863ac6ba5b1bc11d67a6d1` |
+| Pairs, `/mnt/f/Dev/study/correlia-personal-views-build/pictures.sha256` | `63c798586e0bd00c12f09bb5fc964ac46d059bf7689e563601058aa2fd7a3dc1` |
+| Overview, `/mnt/f/Dev/study/correlia-personal-views-build/overview.png` | `2408c69214aa926a1d82a8b59e261b29251c49481bf3f7e560f705d8bd103fc3` |
+| List of differences, `/mnt/f/Dev/study/correlia-personal-views-build/differences.md` | `faf4358c8406d59a3f8afffaa62c911fc9581529acaae4b38b272761c8a3f4e1` |
 
 Every file that `design.md` pins matches its hash. No drawing changed.
 
@@ -42,10 +42,12 @@ The ring shows around the chosen row, the field and the buttons as drawn, with i
 
 1. A word in a view name that is longer than a whole line starts right after the word before. The drawing starts it on a new line. The box is then one line shorter, and the whole name stays readable.
 
-The owner has been asked whether it may stay. The answer is still open.
+The owner was asked on 2027-01-02: "Correlia personal views: very long words in a view name break one line earlier than drawn. Keep it?" The answer was: "Keep it".
 
 The owner had already accepted these for the console, and they appear here too: text at 200% enlarges only the text, a narrow search field shows "Search incidents", letters are finer, and some lines break at another word.
 
 ## Limits
+
+The build was captured again after the code review. All 54 pictures came out byte for byte the same.
 
 No screen reader and no real phone was used. `measurements.md` has the final size.

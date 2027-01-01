@@ -36,7 +36,7 @@ A full view has a description of 4,096 bytes and a name of 64 characters that ta
 
 Hand-written lines before the code review, additions plus deletions, without `openspec/`: 1,828 code, 1,920 test and 79 docs, together 3,827. The plan was 1,170, 1,325 and 90, together 2,585. The limit for stopping is 4,000.
 
-The fixes of the code review add 96 lines, together 3,923.
+The fixes of the code review add 96 lines, together 3,923. The owner was asked on 2027-01-02: "Correlia personal views: may review fixes take it past 4,000 lines?" The answer was: "Yes, up to 4,500".
 
 ## Cleanup
 
