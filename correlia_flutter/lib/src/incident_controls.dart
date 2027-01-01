@@ -1647,8 +1647,10 @@ final class _NamePickerState extends State<_NamePicker> {
     final position = (all ?? names).position;
     final top = (all == null ? inner : RenderAbstractViewport.of(inner.parent))
         .getOffsetToReveal(shown, 0);
-    final spare = position.viewportDimension - shown.paintBounds.height;
-    final above = math.min(below, math.max(0.0, spare));
+    // At least a row of it shows. A long name can go on below the edge.
+    final row = math.min(shown.paintBounds.height, 1.1 * below);
+    final spare = math.max(0.0, position.viewportDimension - row);
+    final above = math.min(below, spare);
     position.jumpTo(
       (top.offset - above).clamp(0.0, position.maxScrollExtent).toDouble(),
     );
