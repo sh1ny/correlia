@@ -14,3 +14,5 @@ fields:
   from: String?
   ### The instant before which a match opened, with an offset or Z.
   until: String?
+  ### What the open matches are counted by. Null for no grouping.
+  group: ConsoleIncidentGroup?

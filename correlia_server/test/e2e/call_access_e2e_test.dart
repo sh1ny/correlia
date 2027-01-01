@@ -1238,6 +1238,169 @@ void main() {
     }),
   );
 
+  test(
+    'SG9-G Wire choices',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      for (final (group, state) in [
+        ('one', 'open'),
+        ('two', 'open'),
+        ('three', 'resolved'),
+      ]) {
+        final id = await operatorIncident(pg, group: group, state: state);
+        await pg.execute(
+          'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+          'crossed_nanos=0 WHERE id=$id',
+        );
+        if (group == 'one') await pg.execute(teamIncident(id, 'blue'));
+      }
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      await pg.execute(teamGrant(viewer.id, 'blue', 'viewer'));
+      const old = {'status': 'all', 'severity': 'any', 'sort': 'severity'};
+      for (final (path, input) in [
+        ('incidentConsole/snapshot', const <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+      ]) {
+        Future<RawReply> send(Object? query, {String? token}) => _send(child, (
+          .viewer,
+          path,
+          {...input, 'query': query},
+        ), token);
+
+        /// The window without its cursor, and its counts and teams apart.
+        Future<(Map<String, Object?>, Object?, Set<Object?>)> window(
+          Map<String, Object?> more,
+        ) async {
+          final reply = await send({...old, ...more}, token: viewer.token);
+          expect(reply.status, 200, reason: reply.body);
+          final body = jsonDecode(reply.body) as Map<String, Object?>;
+          final window = (body['window'] ?? body) as Map<String, Object?>
+            ..remove('cursor');
+          final counts = window.remove('groupCounts');
+          final teams = {
+            for (final row in window['rows']! as List<Object?>)
+              if (row case final Map<String, Object?> row)
+                (row.remove('teamKey'), row.remove('teamName')),
+          };
+          return (window, counts, teams);
+        }
+
+        final (plain, none, unnamed) = await window(const {});
+        expect(plain['rows'], hasLength(3));
+        expect(none, isNull);
+        expect(unnamed, {(null, null)});
+        for (final group in [null, 'team', 'rule', 'owner']) {
+          final (found, counts, teams) = await window({'group': group});
+          expect(found, plain, reason: group);
+          expect(counts, switch (group) {
+            null => isNull,
+            'team' => {'1': 1, '2': 1},
+            _ => {'1': 2, '2': 2},
+          }, reason: group);
+          expect(teams, {
+            if (group == 'team') ('blue', 'blue'),
+            (null, null),
+          });
+        }
+        for (final wrong in <Object>[
+          'none',
+          'other',
+          'Team',
+          '',
+          1,
+          true,
+          ['team'],
+          {'team': 'leak'},
+        ]) {
+          for (final token in [viewer.token, null]) {
+            final reply = await send({...old, 'group': wrong}, token: token);
+            expect(
+              reply.status,
+              token == null ? anyOf(400, 401) : anyOf(400, 500),
+              reason: '$wrong',
+            );
+            for (final name in ['rows', 'Total', 'cursor', 'Counts', 'blue']) {
+              expect(reply.body, isNot(contains(name)), reason: '$wrong');
+            }
+          }
+        }
+      }
+    }),
+  );
+
+  test(
+    'SG8-G Invisible competitors',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      final admin = await p.join(child, 'admin2', PersonRole.admin);
+      final gone = await p.join(child, 'gone', PersonRole.viewer);
+      await (await p.admin(child)).remove('gone@example.test');
+      for (final group in ['open', 'hidden']) {
+        final id = await operatorIncident(pg, group: group);
+        await pg.execute(
+          'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+          "crossed_nanos=0,owner_ref='$group-owner' WHERE id=$id",
+        );
+        if (group == 'hidden') await pg.execute(teamIncident(id, 'red'));
+      }
+      await pg.execute("UPDATE team SET name='Secret'");
+
+      /// What both calls answer to [token], for every grouping.
+      Future<List<RawReply>> replies(String? token) async => [
+        for (final group in ['team', 'rule', 'owner'])
+          for (final (path, input) in [
+            ('incidentConsole/snapshot', const <String, Object?>{}),
+            ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+          ])
+            await _send(child, (
+              .viewer,
+              path,
+              {
+                ...input,
+                'query': {..._query, 'group': group},
+              },
+            ), token),
+      ];
+      Future<void> hidden() async {
+        for (final reply in await replies(viewer.token)) {
+          expect(reply.status, 200, reason: reply.body);
+          expect(reply.body, contains('"groupCounts":{"1":1}'));
+          for (final name in ['Secret', 'red"', 'hidden-owner']) {
+            expect(reply.body, isNot(contains(name)));
+          }
+        }
+      }
+
+      await hidden();
+      await pg.execute(teamGrant(viewer.id, 'red', 'viewer'));
+      for (final token in [viewer.token, admin.token]) {
+        for (final (index, reply) in (await replies(token)).indexed) {
+          expect(reply.status, 200, reason: reply.body);
+          final [first, second] = [
+            for (final id in ['1', '2'])
+              RegExp('"$id":([0-9]+)').firstMatch(reply.body)?.group(1),
+          ];
+          final byRule = index ~/ 2 == 1;
+          expect((first, second), byRule ? ('2', '2') : ('1', '1'));
+          expect(reply.body.contains('Secret'), index < 2);
+        }
+      }
+      await pg.execute(teamGrant(viewer.id, 'red', null));
+      await hidden();
+      for (final token in [null, gone.token]) {
+        for (final reply in await replies(token)) {
+          expect(reply.status, isNot(200));
+          for (final name in ['rows', 'Counts', 'Secret', 'owner', 'cursor']) {
+            expect(reply.body, isNot(contains(name)));
+          }
+        }
+      }
+    }),
+  );
+
   test('SG8 No hidden influence', () async {
     final f = await OperatorPipeline.open();
     await f.p.publish([incidentRule('r', count: 1)]);

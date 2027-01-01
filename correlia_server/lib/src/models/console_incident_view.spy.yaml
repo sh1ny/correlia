@@ -34,3 +34,8 @@ fields:
   splitByRemoved: bool, default=false
   mergedInto: String?
   mergedMembers: int?
+  ### The team of the incident. Null without one, and unless the query groups
+  ### by team.
+  teamKey: String?
+  ### The current name of that team. Two teams can have the same name.
+  teamName: String?

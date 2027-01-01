@@ -428,7 +428,28 @@ incidents of error and above, newest first:
   an older server shows an error for a search and never the unfiltered rows. If you go back to an
   older version, take the three fields out of saved calls and links. An older console refuses a
   link that has them. The search stores nothing and changes no table.
-- Rights apply before the search, so a match, a count or an error never tells about an incident or
+- `group` is optional too: `team`, `rule` or `owner`. It adds counts and team names and changes
+  nothing else. The incidents, their order, the limit and the totals stay the same.
+
+  ```json
+  {"query": {"status": "open", "severity": "error", "sort": "newest", "group": "team"}}
+  ```
+
+- `groupCounts` maps the number of each open incident in the window to the size of its group.
+  The size counts every open match in that group, also those behind the limit of 500. Incidents
+  without a team form one group, and so do those without an owner. Two people with the same displayed address count as one owner.
+  Ended incidents and updates outside the window are not in the map. The server always sends the
+  map for a grouped query, also when it is empty.
+- With `group: team`, each incident of a team carries `teamKey` and `teamName`, also in updates and also
+  when it has ended. The key tells two teams with one name apart. Other queries leave both fields out.
+- If you sent `group` and the answer has no `groupCounts`, the server is older and ignored it. Do not use
+  that answer.
+- To upgrade, replace all servers first, then reload open consoles. While old and new servers answer
+  side by side, a grouped list can change between results and an error, but it never shows without its groups.
+  **Not grouped** works at once. To go back, restore and reload the earlier console before the servers.
+  Grouped links show "This link does not work" until you upgrade again. Grouping stores
+  nothing and changes no table.
+- Rights apply before the search and before groups are counted, so a match, a count or an error never tells about an incident or
   alert the person cannot read. The text itself has less protection. In the console it is part of
   the address, so it stays in the browser history and in every shared link. A server or proxy that
   logs addresses also logs the text. Do not search for secrets.

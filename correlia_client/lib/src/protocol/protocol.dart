@@ -24,6 +24,7 @@ import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
 import 'console_incident_change.dart' as _ig74vgso;
 import 'console_incident_feed.dart' as _i6cg2w3j;
+import 'console_incident_group.dart' as _izfe5i4e;
 import 'console_incident_member.dart' as _irvacncc;
 import 'console_incident_member_refresh.dart' as _igb3pssa;
 import 'console_incident_members.dart' as _isejapzu;
@@ -87,6 +88,7 @@ export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
 export 'console_incident_change.dart';
 export 'console_incident_feed.dart';
+export 'console_incident_group.dart';
 export 'console_incident_member.dart';
 export 'console_incident_member_refresh.dart';
 export 'console_incident_members.dart';
@@ -165,6 +167,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed>,
+          _isc.getType<_izfe5i4e.ConsoleIncidentGroup>,
           _isc.getType<_irvacncc.ConsoleIncidentMember>,
           _isc.getType<_igb3pssa.ConsoleIncidentMemberRefresh>,
           _isc.getType<_isejapzu.ConsoleIncidentMembers>,
@@ -228,6 +231,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException?>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange?>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed?>,
+          _isc.getType<_izfe5i4e.ConsoleIncidentGroup?>,
           _isc.getType<_irvacncc.ConsoleIncidentMember?>,
           _isc.getType<_igb3pssa.ConsoleIncidentMemberRefresh?>,
           _isc.getType<_isejapzu.ConsoleIncidentMembers?>,
@@ -293,12 +297,13 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_im3jblgo.ConsoleIncidentRelation>?>,
           _isc.getType<Map<String, bool>>,
           _isc.getType<Map<String, bool>?>,
+          _isc.getType<Map<String, int>>,
+          _isc.getType<Map<String, int>?>,
           _isc.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _isc.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _isc.getType<List<_i0ehnxud.ConditionTrace>>,
           _isc.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
           _isc.getType<List<_iywqxrq6.FeedEntry>>,
-          _isc.getType<Map<String, int>>,
           _isc.getType<List<_ihyy0mf2.IncidentOperatorNote>>,
           _isc.getType<List<_i20s3xik.MappingPreviewEvent>>,
           _isc.getType<List<_ibaui0zg.MappingPreviewDiagnostic>>,
@@ -330,6 +335,7 @@ class Protocol extends _isc.SerializationManager
           'ConsoleAccessDeniedException',
           'ConsoleIncidentChange',
           'ConsoleIncidentFeed',
+          'ConsoleIncidentGroup',
           'ConsoleIncidentMember',
           'ConsoleIncidentMemberRefresh',
           'ConsoleIncidentMembers',
@@ -433,6 +439,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i6cg2w3j.ConsoleIncidentFeed) {
       return _i6cg2w3j.ConsoleIncidentFeed.fromJson(data) as T;
+    }
+    if (t == _izfe5i4e.ConsoleIncidentGroup) {
+      return _izfe5i4e.ConsoleIncidentGroup.fromJson(data) as T;
     }
     if (t == _irvacncc.ConsoleIncidentMember) {
       return _irvacncc.ConsoleIncidentMember.fromJson(data) as T;
@@ -631,6 +640,12 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i6cg2w3j.ConsoleIncidentFeed?>()) {
       return (data != null
               ? _i6cg2w3j.ConsoleIncidentFeed.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_izfe5i4e.ConsoleIncidentGroup?>()) {
+      return (data != null
+              ? _izfe5i4e.ConsoleIncidentGroup.fromJson(data)
               : null)
           as T;
     }
@@ -967,6 +982,21 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == Map<String, int>) {
+      return (data as Map).map(
+            (k, v) => MapEntry(deserialize<String>(k), deserialize<int>(v)),
+          )
+          as T;
+    }
+    if (t == _isc.getType<Map<String, int>?>()) {
+      return (data != null
+              ? (data as Map).map(
+                  (k, v) =>
+                      MapEntry(deserialize<String>(k), deserialize<int>(v)),
+                )
+              : null)
+          as T;
+    }
     if (t == List<_il98gud7.ConsoleIncidentPart>) {
       return (data as List)
               .map((e) => deserialize<_il98gud7.ConsoleIncidentPart>(e))
@@ -995,12 +1025,6 @@ class Protocol extends _isc.SerializationManager
       return (data as List)
               .map((e) => deserialize<_iywqxrq6.FeedEntry>(e))
               .toList()
-          as T;
-    }
-    if (t == Map<String, int>) {
-      return (data as Map).map(
-            (k, v) => MapEntry(deserialize<String>(k), deserialize<int>(v)),
-          )
           as T;
     }
     if (t == List<_ihyy0mf2.IncidentOperatorNote>) {
@@ -1134,6 +1158,7 @@ class Protocol extends _isc.SerializationManager
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
       _ig74vgso.ConsoleIncidentChange => 'ConsoleIncidentChange',
       _i6cg2w3j.ConsoleIncidentFeed => 'ConsoleIncidentFeed',
+      _izfe5i4e.ConsoleIncidentGroup => 'ConsoleIncidentGroup',
       _irvacncc.ConsoleIncidentMember => 'ConsoleIncidentMember',
       _igb3pssa.ConsoleIncidentMemberRefresh => 'ConsoleIncidentMemberRefresh',
       _isejapzu.ConsoleIncidentMembers => 'ConsoleIncidentMembers',
@@ -1219,6 +1244,8 @@ class Protocol extends _isc.SerializationManager
         return 'ConsoleIncidentChange';
       case _i6cg2w3j.ConsoleIncidentFeed():
         return 'ConsoleIncidentFeed';
+      case _izfe5i4e.ConsoleIncidentGroup():
+        return 'ConsoleIncidentGroup';
       case _irvacncc.ConsoleIncidentMember():
         return 'ConsoleIncidentMember';
       case _igb3pssa.ConsoleIncidentMemberRefresh():
@@ -1373,6 +1400,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'ConsoleIncidentFeed') {
       return deserialize<_i6cg2w3j.ConsoleIncidentFeed>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentGroup') {
+      return deserialize<_izfe5i4e.ConsoleIncidentGroup>(data['data']);
     }
     if (dataClassName == 'ConsoleIncidentMember') {
       return deserialize<_irvacncc.ConsoleIncidentMember>(data['data']);

@@ -36,6 +36,10 @@ const _latestVisible = '''SELECT occurred_at FROM activity
 const _joinLatest = 'LEFT JOIN LATERAL ($_latestVisible) v ON true';
 const _latestFirst = 'v.occurred_at DESC NULLS LAST';
 
+const _joinOwner =
+    "LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref";
+const _ownerShown = 'COALESCE(owner.email,i.owner_ref)';
+
 /// Reads the bounded incident list and durable changes from one view.
 ///
 /// Incidents that the person may not read count nowhere and are never named.
@@ -226,6 +230,14 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       .newest => ('', newest),
       .changed => (_joinLatest, _latestFirst),
     };
+    final group = query?.group;
+    // What two open incidents of one group have in common. Null is a group.
+    final identity = switch (group) {
+      null => null,
+      .team => 'i.team_id',
+      .rule => 'i.rule_id',
+      .owner => _ownerShown,
+    };
     // The text path finds every count and place with one statement.
     final found = search.text == null
         ? null
@@ -241,6 +253,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
               ended: crossedEnded,
               join: join,
               order: order,
+              identity: identity,
             ),
             {...parameters, 'text': search.text},
           );
@@ -266,13 +279,21 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       for (final row in found ?? const <DatabaseResultRow>[])
         if (row[6] case final int id) id,
     ];
+    final groupCounts = identity == null
+        ? null
+        : {
+            for (final row in found ?? const <DatabaseResultRow>[])
+              if (row[8] case final int size) '${row[6]}': size,
+          };
     if (found == null && matchedOpen != 0) {
       final open = await _sql.query('''
-        SELECT i.id FROM incidents i $join CROSS JOIN $readable
+        SELECT i.id${_size(identity)} FROM incidents i $join
+        ${group == .owner ? _joinOwner : ''} CROSS JOIN $readable
           i.tenant=@tenant AND $openMatch
         ORDER BY $order,i.id LIMIT $_windowLimit
       ''', parameters);
       ordered.addAll(open.map((r) => r[0] as int));
+      groupCounts?.addAll({for (final row in open) '${row[0]}': row[1] as int});
     }
     final take = _windowLimit - ordered.length;
     if (found == null && take != 0 && matchedEnded != 0) {
@@ -304,7 +325,8 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         CASE WHEN ${scope.reads('target')} THEN i.merged_into_id END AS merged_into_id,
         CASE WHEN ${scope.reads('target')} THEN i.merged_member_count END AS merged_member_count,
         v.occurred_at AS last_change,
-        COALESCE(owner.email,i.owner_ref) AS owner,owner.active IS FALSE AS owner_removed,
+        ${group == .team ? 'team.key AS team_key,team.name AS team_name,' : ''}
+        $_ownerShown AS owner,owner.active IS FALSE AS owner_removed,
         COALESCE(closer.email,i.closed_by) AS closed_by,closer.active IS FALSE AS closed_by_removed,
         COALESCE(splitter.email,split.actor_ref) AS split_by,splitter.active IS FALSE AS split_by_removed,
         (i.reopened_seconds IS NOT NULL OR EXISTS (SELECT 1 FROM activity a
@@ -324,7 +346,8 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       LEFT JOIN LATERAL (SELECT actor_ref FROM activity a
         WHERE i.split_from_id IS NOT NULL AND a.entity_kind='incident' AND a.entity_id=i.id
           AND a.change_kind='split_opened' AND a.entity_version=1 LIMIT 1) split ON true
-      LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref
+      ${group == .team ? 'LEFT JOIN team ON team.key=i.team_id' : ''}
+      $_joinOwner
       LEFT JOIN person closer ON 'person:'||closer.id::text=i.closed_by
       LEFT JOIN person splitter ON 'person:'||splitter.id::text=split.actor_ref AND i.status='open'
       LEFT JOIN incidents origin ON origin.id=i.split_from_id
@@ -391,15 +414,22 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
           for (final row in found ?? const <DatabaseResultRow>[])
             if (row[7] case final bool current) '${row[6]}': current,
         },
+        groupCounts: groupCounts,
       ),
       current,
     );
   }
 }
 
+/// A column with the number of open matches in the group of each, or nothing
+/// without an [identity]. It counts them all, also those behind the limit.
+String _size(String? identity) =>
+    identity == null ? '' : ',count(*) OVER (PARTITION BY $identity) AS size';
+
 /// Selects the four unfiltered totals, both match totals and the window in its
 /// order. Each row ends with an ID and, for a match by an alert's summary
-/// alone, whether that alert is a current one.
+/// alone, whether that alert is a current one. With an [identity] the [_size]
+/// of the group of an open match follows.
 ///
 /// Every step reads only what the step before it left, first the incidents
 /// that the person may read. So a hidden match changes nothing here.
@@ -410,20 +440,21 @@ String _search({
   required String ended,
   required String join,
   required String order,
+  required String? identity,
 }) {
   String has(String value) => 'strpos(lower($value),lower(@text))>0';
   return '''
 WITH readable AS MATERIALIZED (
   SELECT i.id,i.rule_id,i.owner_ref,i.display_parts,i.status,i.crossed_version,
-    i.current_severity,i.peak_severity,i.opened_seconds,i.opened_nanos
+    i.current_severity,i.peak_severity,i.opened_seconds,i.opened_nanos${identity == null ? '' : ',i.team_id'}
   FROM incidents i CROSS JOIN $readable i.tenant=@tenant
 ), candidates AS MATERIALIZED (
-  SELECT i.id,i.status,i.current_severity,i.opened_seconds,i.opened_nanos,
+  SELECT i.id,i.status,i.current_severity,i.opened_seconds,i.opened_nanos,${identity == null ? '' : '$identity AS identity,'}
     ${has('i.id::text')} OR ${has('i.rule_id')}
-      OR COALESCE(${has('COALESCE(owner.email,i.owner_ref)')},false)
+      OR COALESCE(${has(_ownerShown)},false)
       OR EXISTS (SELECT 1 FROM jsonb_array_elements(i.display_parts) part
         WHERE ${has("part->>'value'")}) AS direct
-  FROM readable i LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref
+  FROM readable i $_joinOwner
   WHERE $candidate
 ), summaries AS (
   SELECT m.incident_id,bool_or(m.active) AS current
@@ -441,14 +472,14 @@ WITH readable AS MATERIALIZED (
     (SELECT count(*) FROM matches WHERE status<>'open')
   FROM readable i
 ), first AS MATERIALIZED (
-  SELECT i.id,i.current,row_number() OVER (ORDER BY $order,i.id) AS place
+  SELECT i.id,i.current${_size(identity == null ? null : 'i.identity')},row_number() OVER (ORDER BY $order,i.id) AS place
   FROM matches i $join WHERE i.status='open' ORDER BY place LIMIT $_windowLimit
 ), last AS (
-  SELECT i.id,i.current,$_windowLimit+row_number() OVER (ORDER BY $_latestFirst,i.id) AS place
+  SELECT i.id,i.current${identity == null ? '' : ',NULL::bigint'},$_windowLimit+row_number() OVER (ORDER BY $_latestFirst,i.id) AS place
   FROM matches i $_joinLatest WHERE i.status<>'open'
   ORDER BY place LIMIT $_windowLimit-(SELECT count(*) FROM first)
 )
-SELECT totals.*,w.id,w.current FROM totals
+SELECT totals.*,w.id,w.current${identity == null ? '' : ',w.size'} FROM totals
 LEFT JOIN (SELECT * FROM first UNION ALL SELECT * FROM last) w ON true
 ORDER BY w.place''';
 }
@@ -526,4 +557,6 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       splitByRemoved: row['split_by_removed'] as bool,
       mergedInto: _decimal(row['merged_into_id']),
       mergedMembers: row['merged_member_count'] as int?,
+      teamKey: row['team_key'] as String?,
+      teamName: row['team_name'] as String?,
     );

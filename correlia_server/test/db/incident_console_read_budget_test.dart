@@ -47,45 +47,53 @@ void main() {
         expect(await read(), isTrue);
       });
 
-      test('SG11 Quiet and saturated searches', () async {
-        final session = builder.build();
-        addTearDown(session.close);
-        await IncidentHarness.reset(session);
-        final person = teamReader(await addReader(session));
-        var elapsed = Duration.zero;
-        final budget = IncidentReadBudget(elapsedForTest: () => elapsed);
-        final query = ConsoleIncidentQuery(
-          status: .all,
-          severity: .any,
-          sort: .severity,
-          q: 'db',
-        );
-        final admitted = Completer<void>();
-        final release = Completer<void>();
-        var active = 0;
-        Future<ConsoleIncidentSnapshot> search() => budget.run(
-          session,
-          (sql) async {
-            if (++active == 2) admitted.complete();
-            await release.future;
-            return IncidentConsoleReader(sql, person).snapshot(query);
-          },
-        );
-        final expired = [
-          for (var n = 0; n < 2; n++)
-            expectLater(search(), _failure('console_read_failed')),
-        ];
-        await admitted.future;
-        await expectLater(search(), _failure('console_read_busy'));
-        expect(active, 2);
-        elapsed = const Duration(seconds: 2);
-        release.complete();
-        await Future.wait(expired);
-        elapsed = Duration.zero;
-        final found = await search();
-        expect(found.matchedOpen, 0);
-        expect(found.summaryMatches, isEmpty);
-      });
+      for (final (name, text, group)
+          in <(String, String?, ConsoleIncidentGroup?)>[
+            ('SG11 Quiet and saturated searches', 'db', null),
+            ('SG11-G Quiet and busy grouped reads', null, .owner),
+          ]) {
+        test(name, () async {
+          final session = builder.build();
+          addTearDown(session.close);
+          await IncidentHarness.reset(session);
+          final person = teamReader(await addReader(session));
+          var elapsed = Duration.zero;
+          final budget = IncidentReadBudget(elapsedForTest: () => elapsed);
+          final query = ConsoleIncidentQuery(
+            status: .all,
+            severity: .any,
+            sort: .severity,
+            q: text,
+            group: group,
+          );
+          final admitted = Completer<void>();
+          final release = Completer<void>();
+          var active = 0;
+          Future<ConsoleIncidentSnapshot> search() => budget.run(
+            session,
+            (sql) async {
+              if (++active == 2) admitted.complete();
+              await release.future;
+              return IncidentConsoleReader(sql, person).snapshot(query);
+            },
+          );
+          final expired = [
+            for (var n = 0; n < 2; n++)
+              expectLater(search(), _failure('console_read_failed')),
+          ];
+          await admitted.future;
+          await expectLater(search(), _failure('console_read_busy'));
+          expect(active, 2);
+          elapsed = const Duration(seconds: 2);
+          release.complete();
+          await Future.wait(expired);
+          elapsed = Duration.zero;
+          final found = await search();
+          expect(found.matchedOpen, 0);
+          expect(found.summaryMatches, isEmpty);
+          expect(found.groupCounts, group == null ? isNull : isEmpty);
+        });
+      }
 
       test('cf26_the_read_deadline_closes_its_transaction', () async {
         final reader = builder.build();
