@@ -39,6 +39,12 @@ Later on 2027-01-01 the owner answered on item 757:
 
 This covers the plan, all binding pictures, the message in all four menus and the build. It does not cover the merge. `proposal.md`, `design.md` and `tasks.md` were written before these answers and still call the plan and the build open. The pictures show the old message `No team starts with "zz".` The owner approved that difference.
 
+After group 3 the projected size passed the plan. On 2027-01-01 the owner answered on item 757:
+
+> Correlia name filters: may the build go up to 4,500 lines instead of 4,000? -> Yes, up to 4,500
+
+The build now stops before 4,500 hand-written lines. `design.md` and `tasks.md` still name 4,000.
+
 ## Findings
 
 ### Critical (blocking)

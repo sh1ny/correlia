@@ -139,7 +139,7 @@ ConsoleIncidentMembers members(
 );
 
 /// An answer with [names] by ID, each with its label.
-ConsoleNameResult choices(
+ConsoleNameResult nameResult(
   ConsoleChoiceKind kind,
   Map<String, String> names, {
   bool more = false,

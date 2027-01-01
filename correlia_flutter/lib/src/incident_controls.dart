@@ -10,11 +10,15 @@ import '../l10n/app_localizations.dart';
 import 'console_foundation.dart';
 import 'console_glyph.dart';
 import 'incident_fields.dart';
+import 'incident_name_lookup.dart';
 import 'incident_query.dart';
 import 'incident_time.dart';
 
 /// The narrowest list, at normal text size, with every choice on one line.
 const _directWidth = 680.0;
+
+/// The narrowest list, at normal text size, with the names beside the severity.
+const _wideWidth = 1136.0;
 
 /// The widest list, at normal text size, with each name above its choice.
 const _stackedWidth = 300.0;
@@ -39,6 +43,8 @@ final class IncidentControls extends StatefulWidget {
     required this.onPending,
     required this.clock,
     required this.times,
+    required this.lookUp,
+    this.names,
     this.valid = true,
     this.visit,
   });
@@ -50,6 +56,13 @@ final class IncidentControls extends StatefulWidget {
   final ValueChanged<ConsolePending?> onPending;
   final DateTime Function() clock;
   final LocalTimes times;
+
+  /// Starts to look for names when a menu opens.
+  final IncidentNameLookup Function(ConsoleChoiceKind kind) lookUp;
+
+  /// The names that the server gave for the choices in [query], or null until
+  /// it answers.
+  final List<ConsoleNameChoice>? names;
 
   /// Whether the opening times in [query] are real. A list needs them to be.
   final bool valid;
@@ -69,6 +82,7 @@ final class IncidentControlsState extends State<IncidentControls> {
   final _severity = _Menu();
   final _order = _Menu();
   final _group = _Menu();
+  final _names = {for (final kind in ConsoleChoiceKind.values) kind: _Menu()};
   final _clear = FocusNode();
   final _text = TextEditingController();
   final _textFocus = FocusNode();
@@ -81,10 +95,20 @@ final class IncidentControlsState extends State<IncidentControls> {
   final _searchLine = GlobalKey();
   IncidentWords? _textError;
   ConsolePending? _reported;
+
+  /// The last name of each choice, for while the next answer is on its way.
+  final _known = <ConsoleChoiceKind, ConsoleNameChoice>{};
   var _open = false;
   var _timesOpen = false;
 
   bool get _folded => widget.width < _directWidth;
+  List<_Menu> get _menus => [
+    _status,
+    _severity,
+    ..._names.values,
+    _order,
+    _group,
+  ];
 
   @override
   void initState() {
@@ -100,11 +124,13 @@ final class IncidentControlsState extends State<IncidentControls> {
       });
     }
     _reset();
+    _learnNames();
   }
 
   @override
   void didUpdateWidget(IncidentControls oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _learnNames();
     if (widget.visit != null && !identical(oldWidget.visit, widget.visit)) {
       _reset();
     } else {
@@ -117,7 +143,7 @@ final class IncidentControlsState extends State<IncidentControls> {
     if (oldWidget.width < _directWidth == _folded) return;
     _open = _timesOpen = !widget.valid;
     final used = [
-      for (final menu in [_status, _severity, _order, _group])
+      for (final menu in _menus)
         if (menu.controller.isOpen || menu.trigger.hasFocus) menu.trigger,
       for (final node in [_filters, _clear, _opened])
         if (node.hasFocus) node,
@@ -135,10 +161,7 @@ final class IncidentControlsState extends State<IncidentControls> {
     for (final node in [
       _filters,
       _clear,
-      _status.trigger,
-      _severity.trigger,
-      _order.trigger,
-      _group.trigger,
+      for (final menu in _menus) menu.trigger,
       _textFocus,
       _search,
       _opened,
@@ -155,6 +178,36 @@ final class IncidentControlsState extends State<IncidentControls> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) action();
       });
+
+  /// Keeps the names of the last answer. One that it lacks is not available.
+  void _learnNames() {
+    final names = widget.names;
+    if (names == null) return;
+    _known
+      ..clear()
+      ..addAll({for (final name in names) name.kind: name});
+  }
+
+  /// What the button of [kind] says.
+  _Name _chosen(AppLocalizations words, ConsoleChoiceKind kind) {
+    final value = chosenName(widget.query, kind);
+    for (final (id, name) in _fixedNames(words, kind)) {
+      if (id == value) return (text: name.text, key: null, fixed: true);
+    }
+    return switch (_known[kind]) {
+      final known? when nameValue(kind, known.id) == value => _named(
+        words,
+        known,
+      ),
+      _ => (
+        text: widget.names == null
+            ? words.nameChosen(kind.name)
+            : words.nameGone(kind.name),
+        key: null,
+        fixed: true,
+      ),
+    };
+  }
 
   void _resetText() {
     _text.text = widget.query.q ?? '';
@@ -175,7 +228,7 @@ final class IncidentControlsState extends State<IncidentControls> {
 
   /// Closes an open menu, as browser history changes the list below it.
   void closeMenus() {
-    for (final menu in [_status, _severity, _order, _group]) {
+    for (final menu in _menus) {
       menu.controller.close();
     }
   }
@@ -204,6 +257,10 @@ final class IncidentControlsState extends State<IncidentControls> {
         q: null,
         from: null,
         until: null,
+        team: null,
+        owner: null,
+        rule: null,
+        source: null,
       ),
     );
     // The choices of a wrong link take focus only from the next frame on.
@@ -384,6 +441,8 @@ final class IncidentControlsState extends State<IncidentControls> {
       status != .all,
       severity != .any,
       range != null,
+      for (final kind in ConsoleChoiceKind.values)
+        chosenName(widget.query, kind) != null,
     ].where((set) => set);
     final clears = filters.isNotEmpty || q != null || !valid;
     final ended = status == .ended;
@@ -478,6 +537,43 @@ final class IncidentControlsState extends State<IncidentControls> {
             )
           : null,
     );
+    final names = {
+      for (final kind in ConsoleChoiceKind.values) kind: _chosen(words, kind),
+    };
+    _NameMenu nameMenu(ConsoleChoiceKind kind, [double? widest]) => _NameMenu(
+      menu: _names[kind]!,
+      kind: kind,
+      value: chosenName(widget.query, kind),
+      shown: names[kind]!,
+      folded: _folded,
+      height: height,
+      entry: entry,
+      widest: widest,
+      lookUp: widget.lookUp,
+      onOpen: _folded ? null : closeTimes,
+      onPick: valid
+          ? (value, name) {
+              if (name != null) _known[kind] = name;
+              _commit(withName(widget.query, kind, value));
+            }
+          : null,
+    );
+
+    /// The four names, where [line] leaves them room beside [taken].
+    List<Widget> nameMenus(BoxConstraints line, double taken) {
+      final widths = [
+        for (final name in names.values) _buttonWidth(context, name),
+      ];
+      final widest = _commonWidth(
+        widths,
+        line.maxWidth - taken - (widths.length - 1) * 8 * scale,
+      );
+      return [
+        for (final kind in names.keys)
+          nameMenu(kind, math.min(widest, 320 * scale)),
+      ];
+    }
+
     final ordered = !ended && sort != .severity;
     final grouped = !ended && group != null;
     Widget quiet(String label, FocusNode? node, VoidCallback onPressed) =>
@@ -574,6 +670,25 @@ final class IncidentControlsState extends State<IncidentControls> {
       onClear: _clearText,
     );
 
+    _Name plain(String text) => (text: text, key: null, fixed: true);
+    final wide = widget.width >= _wideWidth;
+    final bold = consoleActionText(Theme.of(context).textTheme.bodyMedium!);
+    // What shares the line with the names, and a gap for each of them.
+    final besideNames =
+        _buttonWidth(context, plain(statusMenu.shown)) +
+        _buttonWidth(context, plain(severityMenu.shown)) +
+        (clears
+            ? consoleTextWidth(context, words.clearFilters, bold) + 26 * scale
+            : 0) +
+        (ended
+            ? consoleTextWidth(
+                context,
+                words.orderOfEnded,
+                Theme.of(context).textTheme.bodyMedium!,
+              )
+            : _buttonWidth(context, plain(orderMenu.shown))) +
+        3 * 8 * scale;
+
     Widget line(String name, Widget choice) {
       final label = ExcludeSemantics(child: Text(name, style: muted));
       return widget.width <= _stackedWidth
@@ -590,15 +705,20 @@ final class IncidentControlsState extends State<IncidentControls> {
     }
 
     final chosen = [
-      if (status != .all) statusMenu.shown,
-      if (severity != .any) severityMenu.shown,
-      if (range != null) words.openedRange(range),
-      if (grouped) groupMenu.shown.replaceAll(' ', '\u00a0'),
-      if (ordered || !ended && !grouped && filters.isEmpty) orderMenu.shown,
+      if (status != .all) plain(statusMenu.shown),
+      if (severity != .any) plain(severityMenu.shown),
+      if (range != null) plain(words.openedRange(range)),
+      for (final MapEntry(:key, value: name) in names.entries)
+        if (chosenName(widget.query, key) != null) name,
+      if (grouped) plain(groupMenu.shown.replaceAll(' ', '\u00a0')),
+      if (ordered || !ended && !grouped && filters.isEmpty)
+        plain(orderMenu.shown),
     ];
-    final summary = [
-      for (final (index, text) in chosen.indexed)
-        index == 0 ? text : '${text[0].toLowerCase()}${text.substring(1)}',
+    String summary(String Function(_Name name) text) => [
+      for (final (index, name) in chosen.indexed)
+        name.fixed && index > 0
+            ? '${name.text[0].toLowerCase()}${name.text.substring(1)}'
+            : text(name),
     ].join(', ');
     return CallbackShortcuts(
       bindings: {
@@ -628,8 +748,14 @@ final class IncidentControlsState extends State<IncidentControls> {
                       height: height,
                       open: _open,
                       active: filters.isNotEmpty || ordered || grouped,
+                      named: ConsoleChoiceKind.values.any(
+                        (kind) => chosenName(widget.query, kind) != null,
+                      ),
                       title: words.filters(filters.length),
-                      summary: valid ? summary : words.correctTime,
+                      summary: valid ? summary(_cut) : words.correctTime,
+                      spoken: valid
+                          ? summary((name) => _spoken(words, name))
+                          : words.correctTime,
                       onPressed: _toggle,
                     ),
                     if (_open) ...[
@@ -650,6 +776,8 @@ final class IncidentControlsState extends State<IncidentControls> {
                           ),
                           child: form,
                         ),
+                      for (final kind in names.keys)
+                        line(words.nameChoice(kind.name), nameMenu(kind)),
                       line(
                         words.orderChoice,
                         ended
@@ -748,19 +876,38 @@ final class IncidentControlsState extends State<IncidentControls> {
                     ),
                     SizedBox(
                       height: height,
-                      child: Row(
-                        spacing: 8 * scale,
-                        children: [
-                          statusMenu,
-                          severityMenu,
-                          if (clears) clearButton,
-                          const Spacer(),
-                          ended
-                              ? Text(words.orderOfEnded, style: muted)
-                              : orderMenu,
-                        ],
+                      child: LayoutBuilder(
+                        builder: (context, line) => Row(
+                          spacing: 8 * scale,
+                          children: [
+                            Expanded(
+                              child: Row(
+                                spacing: 8 * scale,
+                                children: [
+                                  statusMenu,
+                                  severityMenu,
+                                  if (wide) ...nameMenus(line, besideNames),
+                                  if (clears) clearButton,
+                                ],
+                              ),
+                            ),
+                            ended
+                                ? Text(words.orderOfEnded, style: muted)
+                                : orderMenu,
+                          ],
+                        ),
                       ),
                     ),
+                    if (!wide)
+                      SizedBox(
+                        height: height,
+                        child: LayoutBuilder(
+                          builder: (context, line) => Row(
+                            spacing: 8 * scale,
+                            children: nameMenus(line, 0),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
         ),
@@ -780,7 +927,7 @@ double _roomBeside(
   final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
   final style = consoleActionText(Theme.of(context).textTheme.bodyMedium!);
   double button(String text) =>
-      consoleTextWidth(context, text, style) + 49 * scale;
+      _buttonWidth(context, (text: text, key: null, fixed: true));
   final beside =
       8 * scale +
       button(shown) +
@@ -790,6 +937,91 @@ double _roomBeside(
       26 * scale;
   return math.min(424 * scale, line.maxWidth - beside) - 8 - submit;
 }
+
+/// The width of a button that shows all of [name].
+double _buttonWidth(BuildContext context, _Name name) {
+  final style = Theme.of(context).textTheme.bodyMedium!;
+  final key = name.key;
+  return consoleTextWidth(context, name.text, consoleActionText(style)) +
+      (key == null ? 0 : consoleTextWidth(context, '$_gap$key', style)) +
+      49 * MediaQuery.textScalerOf(context).scale(15) / 15;
+}
+
+/// The width that the longest of [widths] share so that all fit in [room].
+double _commonWidth(List<double> widths, double room) {
+  var left = room;
+  final sorted = [...widths]..sort();
+  for (final (index, width) in sorted.indexed) {
+    final share = left / (sorted.length - index);
+    if (width > share) return math.max(72, share);
+    left -= width;
+  }
+  return double.infinity;
+}
+
+/// The space between a name and the quieter text behind it.
+const _gap = '\u00a0\u00a0';
+
+/// What stands for a choice: its name and, where the name alone could mislead,
+/// the key. A [fixed] text is part of the page and not a name.
+typedef _Name = ({String text, String? key, bool fixed});
+
+/// The choices above the names, each with its value and with words in [_Name]'s
+/// key that explain it.
+List<(String?, _Name)> _fixedNames(
+  AppLocalizations words,
+  ConsoleChoiceKind kind,
+) => [
+  (null, (text: words.nameAny(kind.name), key: null, fixed: true)),
+  ...switch (kind) {
+    .team => [
+      ('mine', (text: words.teamMine, key: words.teamMineNote, fixed: true)),
+      ('none', (text: words.teamNone, key: null, fixed: true)),
+    ],
+    .owner => [
+      ('me', (text: words.ownerMe, key: null, fixed: true)),
+      ('free', (text: words.ownerFree, key: null, fixed: true)),
+    ],
+    .rule || .source => const [],
+  },
+];
+
+/// How the page shows [name].
+_Name _named(AppLocalizations words, ConsoleNameChoice name) {
+  final ConsoleNameChoice(:kind, :id, :label) = name;
+  final lower = label.toLowerCase();
+  // A key that repeats the name adds nothing, unless the name is also a choice.
+  final plain =
+      lower
+              .replaceAll(RegExp('[^a-z0-9]+'), '-')
+              .replaceAll(RegExp(r'^-|-$'), '') ==
+          id &&
+      !_fixedNames(
+        words,
+        kind,
+      ).any((fixed) => fixed.$2.text.toLowerCase() == lower);
+  return (
+    text: kind == .source && label == id ? words.sourceUnnamed(id) : label,
+    key: kind == .team && !plain ? id : null,
+    fixed: false,
+  );
+}
+
+String _spoken(AppLocalizations words, _Name name) => switch (name.key) {
+  final key? when !name.fixed => words.nameWithKey(name.text, key),
+  _ => name.text,
+};
+
+/// The start of [text] where the whole does not fit.
+String _clip(String text) => text.characters.length > 24
+    ? '${text.characters.take(24).toString().trimRight()}…'
+    : text;
+
+/// [name] for the line behind Filters. A cut name leaves no room for the key.
+String _cut(_Name name) => switch ((_clip(name.text), name.key)) {
+  (final text, final key?) when text == name.text => '$text ${_clip(key)}',
+  (final text, _) => text,
+};
 
 /// The parts of a menu that outlive a change of layout.
 final class _Menu {
@@ -859,23 +1091,11 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
       alignmentOffset: atEnd && !folded
           ? Offset(1 - widest, 3)
           : const Offset(-1, 3),
-      style: MenuStyle(
-        alignment: atEnd && !folded
-            ? Alignment.bottomRight
-            : Alignment.bottomLeft,
-        minimumSize: WidgetStatePropertyAll(
-          Size(folded || atEnd ? widest : 248 * scale + 2, 0),
-        ),
-        maximumSize: WidgetStatePropertyAll(Size(widest, double.infinity)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
-        backgroundColor: WidgetStatePropertyAll(colors.surface),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(0),
-        side: WidgetStatePropertyAll(BorderSide(color: colors.line)),
-        shape: WidgetStatePropertyAll(
-          _MenuShape(_shadow(colors)),
-        ),
-        visualDensity: VisualDensity.standard,
+      style: _menuStyle(
+        colors,
+        atEnd: atEnd && !folded,
+        least: folded || atEnd ? widest : 248 * scale + 2,
+        most: widest,
       ),
       menuChildren: [
         Focus(
@@ -918,7 +1138,7 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
         canRequestFocus: false,
         skipTraversal: true,
         includeSemantics: false,
-        onKeyEvent: _triggerKey,
+        onKeyEvent: (_, event) => _triggerKey(event, menu.controller.open),
         child: _ChoiceButton(
           focus: menu.trigger,
           folded: folded,
@@ -934,82 +1154,27 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
   }
 
   Widget _item(BuildContext context, T item, String text, double scale) {
-    final colors = ConsoleColors.of(context);
-    final theme = Theme.of(context).textTheme;
     final selected = item == value;
-    return MergeSemantics(
-      child: Semantics(
-        role: SemanticsRole.menuItemRadio,
-        inMutuallyExclusiveGroup: true,
-        checked: selected,
-        child: MenuItemButton(
-          autofocus: selected,
-          requestFocusOnHover: false,
-          onPressed: () {
-            menu.trigger.requestFocus();
-            if (!selected) onPick!(item);
-          },
-          style: ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(0, height)),
-            padding: WidgetStatePropertyAll(
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 6) * scale,
-            ),
-            shape: WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-            ),
-            visualDensity: VisualDensity.standard,
-            foregroundColor: WidgetStatePropertyAll(colors.ink),
-            textStyle: WidgetStatePropertyAll(theme.bodyMedium),
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) =>
-                  states.contains(WidgetState.focused) ||
-                      states.contains(WidgetState.hovered)
-                  ? colors.hover
-                  : Colors.transparent,
-            ),
-            side: consoleFocusRing(colors.link),
-          ),
-          child: Row(
-            children: [
-              selected
-                  ? ConsoleGlyph(ConsoleSymbol.cleared, color: colors.ink)
-                  : SizedBox(width: 16 * scale),
-              SizedBox(width: 8 * scale),
-              Expanded(child: Text(text)),
-              if (marksStandard && item == standard)
-                Padding(
-                  padding: EdgeInsets.only(left: 16 * scale),
-                  child: Text(
-                    AppLocalizations.of(context).orderDefault,
-                    style: theme.bodySmall,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+    return _Option(
+      text: Text(text),
+      selected: selected,
+      autofocus: selected,
+      height: height,
+      end: marksStandard && item == standard
+          ? Text(
+              AppLocalizations.of(context).orderDefault,
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          : null,
+      onPressed: () {
+        menu.trigger.requestFocus();
+        if (!selected) onPick!(item);
+      },
     );
   }
 
   void _toggle() =>
       menu.controller.isOpen ? menu.controller.close() : menu.controller.open();
-
-  /// Whether a held key would choose again or open the menu again.
-  static bool _repeats(KeyEvent event) =>
-      event is KeyRepeatEvent &&
-      (event.logicalKey == LogicalKeyboardKey.enter ||
-          event.logicalKey == LogicalKeyboardKey.space);
-
-  KeyEventResult _triggerKey(FocusNode _, KeyEvent event) {
-    if (_repeats(event)) return KeyEventResult.handled;
-    if (event is KeyUpEvent ||
-        event.logicalKey != LogicalKeyboardKey.arrowDown) {
-      return KeyEventResult.ignored;
-    }
-    menu.controller.open();
-    return KeyEventResult.handled;
-  }
 
   /// Adds the keys that a Flutter menu lacks and lets Tab leave the menu.
   KeyEventResult _menuKey(FocusNode node, KeyEvent event) {
@@ -1037,6 +1202,732 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
   }
 }
 
+/// Whether a held key would choose again or open the menu again.
+bool _repeats(KeyEvent event) =>
+    event is KeyRepeatEvent &&
+    (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.space);
+
+/// Lets Down open a menu from its button.
+KeyEventResult _triggerKey(KeyEvent event, VoidCallback open) {
+  if (_repeats(event)) return KeyEventResult.handled;
+  if (event is KeyUpEvent || event.logicalKey != LogicalKeyboardKey.arrowDown) {
+    return KeyEventResult.ignored;
+  }
+  open();
+  return KeyEventResult.handled;
+}
+
+/// The frame of a menu below its button, or [atEnd] of it.
+MenuStyle _menuStyle(
+  ConsoleColors colors, {
+  required bool atEnd,
+  required double least,
+  required double most,
+}) => MenuStyle(
+  alignment: atEnd ? Alignment.bottomRight : Alignment.bottomLeft,
+  minimumSize: WidgetStatePropertyAll(Size(least, 0)),
+  maximumSize: WidgetStatePropertyAll(Size(most, double.infinity)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
+  backgroundColor: WidgetStatePropertyAll(colors.surface),
+  surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+  elevation: const WidgetStatePropertyAll(0),
+  side: WidgetStatePropertyAll(BorderSide(color: colors.line)),
+  shape: WidgetStatePropertyAll(_MenuShape(_shadow(colors))),
+  visualDensity: VisualDensity.standard,
+);
+
+/// One line in a menu that applies what it says.
+final class _Option extends StatelessWidget {
+  const _Option({
+    super.key,
+    required this.text,
+    required this.selected,
+    required this.height,
+    required this.onPressed,
+    this.focus,
+    this.autofocus = false,
+    this.end,
+  });
+  final Widget text;
+  final Widget? end;
+  final bool selected, autofocus;
+  final double height;
+  final FocusNode? focus;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    return MergeSemantics(
+      child: Semantics(
+        role: SemanticsRole.menuItemRadio,
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        child: MenuItemButton(
+          focusNode: focus,
+          autofocus: autofocus,
+          requestFocusOnHover: false,
+          onPressed: onPressed,
+          style: ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(Size(0, height)),
+            padding: WidgetStatePropertyAll(
+              const EdgeInsets.symmetric(horizontal: 10, vertical: 6) * scale,
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+            ),
+            visualDensity: VisualDensity.standard,
+            foregroundColor: WidgetStatePropertyAll(colors.ink),
+            textStyle: WidgetStatePropertyAll(
+              Theme.of(context).textTheme.bodyMedium,
+            ),
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (states) =>
+                  states.contains(WidgetState.focused) ||
+                      states.contains(WidgetState.hovered)
+                  ? colors.hover
+                  : Colors.transparent,
+            ),
+            side: consoleFocusRing(colors.link),
+          ),
+          child: Row(
+            children: [
+              selected
+                  ? ConsoleGlyph(ConsoleSymbol.cleared, color: colors.ink)
+                  : SizedBox(width: 16 * scale),
+              SizedBox(width: 8 * scale),
+              Expanded(child: text),
+              if (end case final end?)
+                Padding(
+                  padding: EdgeInsets.only(left: 16 * scale),
+                  child: end,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A button that shows the chosen name and opens the names to choose from.
+final class _NameMenu extends StatefulWidget {
+  const _NameMenu({
+    required this.menu,
+    required this.kind,
+    required this.value,
+    required this.shown,
+    required this.folded,
+    required this.height,
+    required this.entry,
+    required this.widest,
+    required this.lookUp,
+    required this.onPick,
+    this.onOpen,
+  });
+  final _Menu menu;
+  final ConsoleChoiceKind kind;
+
+  /// What the query asks for, or null for any.
+  final String? value;
+  final _Name shown;
+  final bool folded;
+
+  /// The height of a choice and of what the reader types into or presses.
+  final double height, entry;
+
+  /// The widest button, or null if it takes the full width.
+  final double? widest;
+  final IncidentNameLookup Function(ConsoleChoiceKind kind) lookUp;
+
+  /// Applies another value, or null while the menu cannot open.
+  final void Function(String? value, ConsoleNameChoice? name)? onPick;
+  final VoidCallback? onOpen;
+
+  @override
+  State<_NameMenu> createState() => _NameMenuState();
+}
+
+final class _NameMenuState extends State<_NameMenu> {
+  /// Whether the menu ends where the button ends, as the window ends there.
+  var _atEnd = false;
+
+  void _toggle() {
+    final controller = widget.menu.controller;
+    if (controller.isOpen) return controller.close();
+    final place = widget.menu.trigger.rect;
+    setState(
+      () => _atEnd =
+          !widget.folded &&
+          place.left + _width(context) > MediaQuery.sizeOf(context).width - 7,
+    );
+    controller.open();
+  }
+
+  /// The outline lies around the drawn size.
+  double _width(BuildContext context) =>
+      math.min(
+        320 * MediaQuery.textScalerOf(context).scale(15) / 15,
+        MediaQuery.sizeOf(context).width - 32,
+      ) +
+      2;
+
+  @override
+  Widget build(BuildContext context) => widget.folded
+      ? LayoutBuilder(
+          builder: (context, constraints) =>
+              _anchor(context, constraints.maxWidth + 2),
+        )
+      : _anchor(context, _width(context));
+
+  Widget _anchor(BuildContext context, double width) {
+    final words = AppLocalizations.of(context);
+    final name = words.nameChoice(widget.kind.name);
+    final spoken = _spoken(words, widget.shown);
+    return MenuAnchor(
+      controller: widget.menu.controller,
+      onOpen: widget.onOpen,
+      childFocusNode: widget.menu.trigger,
+      crossAxisUnconstrained: false,
+      clipBehavior: Clip.none,
+      alignmentOffset: Offset(_atEnd ? 1 - width : -1, 3),
+      style: _menuStyle(
+        ConsoleColors.of(context),
+        atEnd: _atEnd,
+        least: width,
+        most: width,
+      ),
+      menuChildren: [_NamePicker(widget, width: width - 10)],
+      builder: (context, controller, _) => _Keys(
+        onKey: (_, event) => _triggerKey(event, _toggle),
+        child: Tooltip(
+          message: widget.value == null ? '' : words.choice(name, spoken),
+          excludeFromSemantics: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: widget.widest ?? double.infinity,
+            ),
+            child: _ChoiceButton(
+              focus: widget.menu.trigger,
+              folded: widget.folded,
+              height: widget.height,
+              name: name,
+              shown: widget.shown.text,
+              after: widget.shown.key,
+              cuts: !widget.folded,
+              spoken: spoken,
+              active: widget.value != null,
+              open: controller.isOpen,
+              onPressed: widget.onPick == null ? null : _toggle,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the open menu of [menu] holds: a field, fixed choices and names.
+final class _NamePicker extends StatefulWidget {
+  const _NamePicker(this.menu, {required this.width});
+  final _NameMenu menu;
+  final double width;
+
+  @override
+  State<_NamePicker> createState() => _NamePickerState();
+}
+
+final class _NamePickerState extends State<_NamePicker> {
+  late final IncidentNameLookup _lookup;
+  final _text = TextEditingController();
+  final _field = FocusNode();
+  final _again = FocusNode();
+
+  /// The focus of each choice, by its value or an empty text for any.
+  final _options = <String, FocusNode>{};
+
+  /// The values in the order they stand in, and the first that matches.
+  final _order = <String>[];
+  String? _match;
+
+  final _head = GlobalKey();
+  final _below = GlobalKey();
+  final _view = GlobalKey();
+  final _list = GlobalKey();
+
+  /// The height below the field, the part of it where only names scroll, and
+  /// the least height that keeps a menu above its button there.
+  ({double room, double names, double? above}) _size = (
+    room: 0,
+    names: double.infinity,
+    above: null,
+  );
+  var _opened = false;
+
+  _NameMenu get _menu => widget.menu;
+  Iterable<FocusNode> get _stops => [
+    _field,
+    _again,
+    for (final value in _order) _options[value]!,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _lookup = _menu.lookUp(_menu.kind)..addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _lookup
+      ..removeListener(_changed)
+      ..dispose();
+    _text.dispose();
+    for (final node in [_field, _again, ..._options.values]) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  void _changed() {
+    final held = _stops.any((node) => node.hasFocus);
+    setState(() {});
+    if (!held) return;
+    // An answer can take away what had the focus.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_stops.any((node) => node.hasFocus)) _start();
+    });
+  }
+
+  FocusNode get _choice => _options[_menu.value ?? ''] ?? _options['']!;
+
+  /// On a phone the keyboard would cover the names, so the choice has focus.
+  void _start() =>
+      (_menu.folded || _lookup.status == .offline ? _choice : _field)
+          .requestFocus();
+
+  void _go(FocusNode node) {
+    node.requestFocus();
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      unawaited(
+        Scrollable.ensureVisible(node.context!, alignmentPolicy: policy),
+      );
+    }
+  }
+
+  void _retry() {
+    _lookup.retry();
+    _start();
+  }
+
+  /// Fits the menu to the window once its parts have a height.
+  ///
+  /// If fewer than two lines of names would show, all below the field scrolls.
+  void _fit() {
+    double tall(GlobalKey key) =>
+        (key.currentContext?.findRenderObject() as RenderBox?)?.size.height ??
+        0;
+    final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final page =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    final button = _menu.menu.trigger.rect;
+    final names = tall(_list);
+    final rest = tall(_below) - tall(_view);
+    final frame = tall(_head) + 10;
+    final over = button.top - 12;
+    final under = page - button.bottom - 12;
+    final most = 440 * scale;
+    final up =
+        over > under &&
+        (_size.above != null || math.min(frame + rest + names, most) > under);
+    final room = (up ? over : under).clamp(math.min(120.0, most), most) - frame;
+    final list = room - rest;
+    final fits = rest + names <= room;
+    final low = !fits && list < 76 * scale;
+    final size = (
+      room: room,
+      names: fits || low ? double.infinity : list,
+      above: up ? math.min(room, math.max(0.0, under + 9 - frame)) : null,
+    );
+    if (size != _size) setState(() => _size = size);
+    if (_opened) return;
+    _opened = true;
+    _start();
+  }
+
+  /// Moves between the field, Try again and the choices. The menu itself
+  /// closes on Escape.
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    final inField = _field.hasFocus;
+    final key = event.logicalKey;
+    if (inField
+        ? event is KeyRepeatEvent && key == LogicalKeyboardKey.enter
+        : _repeats(event)) {
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final first = _lookup.status == .offline ? null : _field;
+    final again = _again.context == null ? null : _again;
+    final at = _order.indexWhere((value) => _options[value]!.hasFocus);
+    if (key == LogicalKeyboardKey.tab) {
+      final back = HardwareKeyboard.instance.isShiftPressed;
+      final next = switch ((back, inField, at < 0)) {
+        (true, true, _) => null,
+        (true, _, true) => first,
+        (true, _, _) => again ?? first,
+        (false, true, _) => again ?? _choice,
+        (false, _, true) => _choice,
+        (false, _, _) => null,
+      };
+      if (next != null) {
+        _go(next);
+      } else {
+        _menu.menu.controller.close();
+        _menu.menu.trigger.requestFocus();
+        if (!back) _menu.menu.trigger.nextFocus();
+      }
+      return KeyEventResult.handled;
+    }
+    if (inField) {
+      if (key != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+      _go(_options[_match ?? '']!);
+      return KeyEventResult.handled;
+    }
+    final last = _order.length - 1;
+    final to = switch (key) {
+      LogicalKeyboardKey.arrowDown => math.min(at + 1, last),
+      LogicalKeyboardKey.arrowUp => at - 1,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => last,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    final next = to < 0 ? first : _options[_order[to]]!;
+    if (next != null) _go(next);
+    return KeyEventResult.handled;
+  }
+
+  void _submitted() {
+    final first = _text.text.isEmpty ? '' : _match;
+    first == null ? _field.requestFocus() : _go(_options[first]!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fit();
+    });
+    final words = AppLocalizations.of(context);
+    final colors = ConsoleColors.of(context);
+    final small = Theme.of(context).textTheme.bodySmall!;
+    final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final _NameMenu(:kind, :value, :folded, :entry) = _menu;
+    final status = _lookup.status;
+    final names = _lookup.names;
+    final typed = _text.text;
+    final wrong = status != .invalid
+        ? null
+        : searchFault(typed, max: IncidentNameLookup.maxLength) == .long
+        ? words.nameLong(typed.runes.length)
+        : words.searchControl;
+    final says = switch (status) {
+      .loading => words.namesLoading,
+      .narrowing => words.namesSearching,
+      .busy => words.namesBusy,
+      .failed => words.namesFailed,
+      .offline => words.namesOffline,
+      .ready when names.isEmpty =>
+        typed.isEmpty
+            ? words.namesNone(kind.name)
+            : words.namesUnmatched(_clip(typed)),
+      .ready when _lookup.more => words.namesMore(kind.name),
+      .ready || .invalid => null,
+    };
+    final fixed = _fixedNames(words, kind);
+    _order.clear();
+    Widget option(String? value, _Name name, [ConsoleNameChoice? choice]) {
+      _order.add(value ?? '');
+      return _Option(
+        key: ValueKey(value),
+        focus: _options.putIfAbsent(value ?? '', FocusNode.new),
+        selected: value == _menu.value,
+        height: folded ? 44 * math.max(1, 26 * scale / 44) : _menu.height,
+        text: Text.rich(
+          TextSpan(
+            text: name.text,
+            children: [
+              if (name.key case final key?)
+                TextSpan(
+                  text: '$_gap$key',
+                  style: TextStyle(color: colors.muted),
+                ),
+            ],
+          ),
+          semanticsLabel: name.fixed && name.key != null
+              ? '${name.text}, ${name.key}'
+              : _spoken(words, name),
+        ),
+        onPressed: () {
+          _menu.menu.trigger.requestFocus();
+          if (value != _menu.value) _menu.onPick!(value, choice);
+        },
+      );
+    }
+
+    final choices = [
+      for (final (value, name) in fixed) option(value, name),
+      if (!fixed.any((choice) => choice.$1 == value) &&
+          !names.any((name) => nameValue(kind, name.id) == value))
+        option(value, _menu.shown),
+    ];
+    _match = typed.isEmpty || names.isEmpty
+        ? null
+        : nameValue(kind, names.first.id);
+    final line = BoxDecoration(
+      border: Border(top: BorderSide(color: colors.line)),
+    );
+    final inset = const EdgeInsets.fromLTRB(10, 8, 10, 6) * scale;
+    return Semantics(
+      role: SemanticsRole.dialog,
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: words.nameChoice(kind.name),
+      child: SizedBox(
+        width: widget.width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Stack(
+              key: _head,
+              children: [
+                // Speaks at once, also while the text is out of view.
+                if (wrong ?? says case final says?)
+                  Positioned.fill(
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      label: says,
+                    ),
+                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                      child: DefaultTextEditingShortcuts(
+                        child: _Keys(
+                          onKey: _key,
+                          child: Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [
+                              ConsoleInput(
+                                controller: _text,
+                                focusNode: _field,
+                                name: words.nameFind(kind.name),
+                                help: [
+                                  ?wrong,
+                                  words.nameNote(kind.name),
+                                ].join(' '),
+                                height: entry,
+                                padding: EdgeInsets.only(
+                                  left: scale > 1 ? 26 * scale : 34,
+                                  right: 11,
+                                ),
+                                placeholder: words.nameHint(kind.name),
+                                enabled: status != .offline,
+                                invalid: wrong != null,
+                                onChanged: () => _lookup.type(_text.text),
+                                onSubmitted: _submitted,
+                              ),
+                              Positioned(
+                                left: scale > 1 ? 6 * scale : 10,
+                                child: IgnorePointer(
+                                  child: ConsoleGlyph(
+                                    ConsoleSymbol.search,
+                                    color: colors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (wrong != null)
+                      Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(10, 0, 10, 6) * scale,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            wrong,
+                            style: small.copyWith(
+                              color: colors.severity('critical'),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: _size.above ?? 0,
+                maxHeight: _size.room,
+              ),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  key: _below,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Keys(
+                      onKey: _key,
+                      child: Semantics(
+                        role: SemanticsRole.menu,
+                        container: true,
+                        explicitChildNodes: true,
+                        label: words.nameChoice(kind.name),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ...choices,
+                            if (names.isNotEmpty)
+                              Container(
+                                margin: EdgeInsets.only(top: 4 * scale),
+                                decoration: line,
+                                child: ConstrainedBox(
+                                  key: _view,
+                                  constraints: BoxConstraints(
+                                    maxHeight: _size.names,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    primary: false,
+                                    child: Padding(
+                                      key: _list,
+                                      padding: EdgeInsets.only(top: 4 * scale),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (final name in names)
+                                            option(
+                                              nameValue(kind, name.id),
+                                              _named(words, name),
+                                              name,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (status == .loading)
+                      Container(
+                        margin: EdgeInsets.only(top: 4 * scale),
+                        padding: EdgeInsets.only(top: 4 * scale),
+                        decoration: line,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // The places of the first names.
+                            for (final share in const [.45, .62, .38])
+                              Container(
+                                width: widget.width * share,
+                                height: 10 * scale,
+                                margin:
+                                    const EdgeInsets.fromLTRB(34, 11, 10, 11) *
+                                    scale,
+                                decoration: BoxDecoration(
+                                  color: colors.line,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    if (says != null)
+                      Container(
+                        margin: EdgeInsets.only(
+                          top: names.isEmpty ? 4 * scale : 0,
+                        ),
+                        padding: inset,
+                        decoration: line,
+                        child: Wrap(
+                          spacing: 8 * scale,
+                          runSpacing: 8 * scale,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ExcludeSemantics(
+                              child: Text(
+                                says,
+                                style: small.copyWith(color: colors.ink),
+                              ),
+                            ),
+                            if (status == .busy || status == .failed)
+                              _Keys(
+                                onKey: _key,
+                                child: _Submit(
+                                  words.tryAgain,
+                                  focus: _again,
+                                  solid: false,
+                                  height: entry,
+                                  padding: 13 * scale,
+                                  onPressed: _retry,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    Container(
+                      margin: EdgeInsets.only(top: 4 * scale),
+                      padding: inset,
+                      decoration: line,
+                      child: ExcludeSemantics(
+                        child: Text(words.nameNote(kind.name), style: small),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Handles keys for [child] without a place of its own in the focus order.
+final class _Keys extends StatelessWidget {
+  const _Keys({required this.onKey, required this.child});
+  final FocusOnKeyEventCallback onKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    onKeyEvent: onKey,
+    child: child,
+  );
+}
+
 /// A button that shows a choice and opens what changes it.
 final class _ChoiceButton extends StatelessWidget {
   const _ChoiceButton({
@@ -1046,6 +1937,8 @@ final class _ChoiceButton extends StatelessWidget {
     required this.name,
     required this.shown,
     this.spoken,
+    this.after,
+    this.cuts = false,
     required this.active,
     required this.open,
     required this.onPressed,
@@ -1057,6 +1950,12 @@ final class _ChoiceButton extends StatelessWidget {
 
   /// What speech says instead of [shown].
   final String? spoken;
+
+  /// What stands in a quieter color behind [shown].
+  final String? after;
+
+  /// Whether a narrow button cuts [shown] and does not wrap it.
+  final bool cuts;
   final VoidCallback? onPressed;
 
   @override
@@ -1084,7 +1983,26 @@ final class _ChoiceButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             spacing: 8 * scale,
             children: [
-              Flexible(child: Text(shown, style: _digits)),
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
+                    text: shown,
+                    children: [
+                      if (after != null)
+                        TextSpan(
+                          text: '$_gap$after',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w400,
+                            color: ConsoleColors.of(context).muted,
+                          ),
+                        ),
+                    ],
+                  ),
+                  style: _digits,
+                  maxLines: cuts ? 1 : null,
+                  overflow: cuts ? TextOverflow.ellipsis : null,
+                ),
+              ),
               const ConsoleGlyph(ConsoleSymbol.expand),
             ],
           ),
@@ -1450,21 +2368,37 @@ final class _Disclosure extends StatelessWidget {
     required this.height,
     required this.open,
     required this.active,
+    required this.named,
     required this.title,
     required this.summary,
+    required this.spoken,
     required this.onPressed,
   });
   final FocusNode focus;
   final double width, height;
   final bool open, active;
+
+  /// Whether [summary] holds names, which go below the title if need be.
+  final bool named;
   final String title, summary;
+
+  /// [summary] with every name in full.
+  final String spoken;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final body = Theme.of(context).textTheme.bodyMedium!;
     final stacked = width <= _stackedWidth;
+    final below =
+        stacked ||
+        named &&
+            consoleTextWidth(context, summary, body) +
+                    consoleTextWidth(context, title, consoleActionText(body)) +
+                    62 * scale >
+                width - 2 * consoleMargin(width);
     final heading = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6 * scale,
@@ -1478,7 +2412,7 @@ final class _Disclosure extends StatelessWidget {
     );
     final values = Text(
       summary,
-      textAlign: stacked ? TextAlign.left : TextAlign.right,
+      textAlign: below ? TextAlign.left : TextAlign.right,
       style: _digits.copyWith(
         fontWeight: FontWeight.w400,
         color: active ? null : colors.muted,
@@ -1486,7 +2420,7 @@ final class _Disclosure extends StatelessWidget {
     );
     return _Spoken(
       open: open,
-      label: summary.isEmpty ? title : '$title, $summary',
+      label: spoken.isEmpty ? title : '$title, $spoken',
       child: OutlinedButton(
         focusNode: focus,
         onPressed: onPressed,
@@ -1502,7 +2436,7 @@ final class _Disclosure extends StatelessWidget {
               scale,
         ),
         child: ExcludeSemantics(
-          child: stacked
+          child: below
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 4 * scale,

@@ -220,17 +220,25 @@ displayed members. A related incident number links to that incident only if
 it is in the current list.
 
 Above the list you choose which incidents it shows and in which order. A list narrower than
-680 px keeps the four choices behind **Filters**. That width grows with the text size of the browser.
+680 px keeps these choices behind **Filters**. That width grows with the text size of the browser.
 
 | Choice | Values |
 |---|---|
 | Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
 | Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
+| Team | **Any team**, **My teams**, **No team** or one team |
+| Owner | **Any owner**, **Acknowledged by me**, **Not acknowledged** or one person |
+| Rule | **Any rule** or the rule that opened the incident |
+| Source | **Any source** or the source of any current or past alert in the incident |
 | Order | **Most severe first**, **Newest first**, **Last change first** |
 | Group | **Not grouped**, **By team**, **By rule**, **By owner** |
 
 - A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
-  status, severity, search and opening time and keeps the order and the group.
+  every other choice, the search and the opening time and keeps the order and the group.
+- Team, Owner, Rule and Source show at most 50 names. Type the start of a name to find the others. For a team you
+  can also type the key, and for a source the ID. Your text changes the list only when you select a name.
+- If the name of a team does not match its key, the key stands beside it. A chosen name that you may not read or
+  that does not exist shows as not available, for example **Team not available**.
 - Severity compares the current severity of an open incident and the peak severity of an ended one, so
   a resolved incident can match **Critical only** although its row now shows no severity.
   Unknown counts as below warning.

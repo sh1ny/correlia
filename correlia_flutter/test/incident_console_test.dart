@@ -4339,6 +4339,10 @@ void main() {
     }
     await press(tester, LogicalKeyboardKey.tab);
     expect(find.byType(MenuItemButton), findsNothing);
+    for (final text in ['Any team', 'Any owner', 'Any rule', 'Any source']) {
+      expect(hasFocus(choice(text)), isTrue, reason: text);
+      await press(tester, LogicalKeyboardKey.tab);
+    }
     expect(hasFocus(choice('Most severe first')), isTrue);
     expect('${browser.value.uri}', '/incidents');
     await press(tester, LogicalKeyboardKey.enter);
@@ -4346,7 +4350,7 @@ void main() {
     await press(tester, LogicalKeyboardKey.tab);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     expect(find.byType(MenuItemButton), findsNothing);
-    expect(hasFocus(choice('Any severity')), isTrue);
+    expect(hasFocus(choice('Any source')), isTrue);
     await press(tester, LogicalKeyboardKey.tab);
 
     // A held key opens the menu once and chooses nothing by itself.
@@ -4764,6 +4768,8 @@ void main() {
       find.bySemanticsLabel('Filters, By\u00a0team'),
       findsOneWidget,
     );
+    await tester.ensureVisible(row('1'));
+    await tester.pumpAndSettle();
     await tester.tap(row('1'));
     await tester.pumpAndSettle();
     for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
@@ -4831,6 +4837,10 @@ void main() {
     expect(field('From'), findsNothing);
     await press(tester, LogicalKeyboardKey.escape);
     await goTo(choice('Error and above'));
+    await goTo(choice('Any team'));
+    await goTo(choice('Any owner'));
+    await goTo(choice('Any rule'));
+    await goTo(choice('Any source'));
     await goTo(find.widgetWithText(TextButton, 'Clear filters'));
     await goTo(choice('Newest first'));
     await press(tester, LogicalKeyboardKey.tab);
@@ -4872,6 +4882,516 @@ void main() {
     );
     await resize(1440);
     expect(field('From'), findsNothing);
+    semantics.dispose();
+  });
+
+  const storageTeam = {'storage': 'Storage'};
+  const teams = {
+    'net': 'Network',
+    'nt': 'no team',
+    ...storageTeam,
+    'support-51': 'Support',
+  };
+  const alexId = '0190a6f0-1111-7000-8000-00000000000a';
+
+  /// One open incident and the [names] of the chosen values.
+  ConsoleIncidentSnapshot named(
+    Map<ConsoleChoiceKind, Map<String, String>> names,
+  ) => window(
+    [incident('1')],
+    matchedOpen: 1,
+    matchedEnded: 0,
+    names: [
+      for (final MapEntry(:key, :value) in names.entries)
+        ...nameResult(key, value).items,
+    ],
+  );
+
+  /// The button of the [name] menu, by what it says.
+  Finder menuOf(String name, [String shown = '.*']) =>
+      find.bySemanticsLabel(RegExp('^$name: $shown\$'));
+  final dialog = find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics && widget.properties.role == SemanticsRole.dialog,
+  );
+  Finder inside(Finder part) => find.descendant(of: dialog, matching: part);
+  final typing = inside(find.byType(TextField));
+
+  /// What the open menu offers, as it is spoken, in order.
+  List<String> offered(WidgetTester tester) => [
+    for (final button in find.byType(MenuItemButton).evaluate())
+      tester
+          .getSemantics(find.byWidget(button.widget))
+          .getSemanticsData()
+          .label,
+  ];
+
+  /// What the open menu says for itself.
+  String? spokenStatus(WidgetTester tester) => tester
+      .widgetList<Semantics>(inside(find.byType(Semantics)))
+      .where((widget) => widget.properties.liveRegion ?? false)
+      .firstOrNull
+      ?.properties
+      .label;
+  Future<void> shiftTab(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await press(tester, LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  }
+
+  testWidgets('NF15 Type and choose', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var more = true;
+    api
+      ..initial = named({})
+      ..names = (kind, prefix) async => nameResult(
+        kind,
+        prefix == 'St' ? storageTeam : teams,
+        more: more && prefix.isEmpty,
+      );
+    final browser = await open(tester, '/incidents');
+    await tester.tap(menuOf('Team', 'Any team'));
+    await tester.pumpAndSettle();
+    expect(hasFocus(typing), isTrue);
+    expect(offered(tester), [
+      'Any team',
+      'My teams, where you are a member',
+      'No team',
+      'Network, key net',
+      'no team, key nt',
+      'Storage',
+      'Support, key support-51',
+    ]);
+    const hint = 'First 50 shown. Type more of the name or key.';
+    expect(spokenStatus(tester), hint);
+    expect(
+      tester.getTopLeft(find.text(hint)).dy,
+      greaterThan(
+        tester.getBottomLeft(item('Network\u00a0\u00a0net')).dy,
+      ),
+    );
+
+    // What surely matches stays while the server looks for the rest.
+    await tester.enterText(typing, 'St');
+    await tester.pumpAndSettle();
+    expect(offered(tester).skip(3), ['Storage']);
+    expect(spokenStatus(tester), 'Looking for more names');
+    expect(api.lookups, [(ConsoleChoiceKind.team, '')]);
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    expect(api.lookups.last, (ConsoleChoiceKind.team, 'St'));
+    expect(spokenStatus(tester), isNull);
+    expect('${browser.value.uri}', '/incidents');
+
+    final reads = api.queries.length;
+    api.initial = named({.team: storageTeam});
+    await tester.tap(item('Storage'));
+    await tester.pumpAndSettle();
+    expect('${browser.value.uri}', '/incidents?team=key%3Astorage');
+    expect(api.queries, hasLength(reads + 1));
+    expect(dialog, findsNothing);
+    expect(hasFocus(menuOf('Team', 'Storage')), isTrue);
+
+    // The same choice only closes the menu. An absent one stays, once.
+    more = false;
+    for (final text in ['', 'N']) {
+      await tester.tap(menuOf('Team', 'Storage'));
+      await tester.pumpAndSettle();
+      await tester.enterText(typing, text);
+      if (text.isNotEmpty) timers.fireLatest();
+      await tester.pumpAndSettle();
+      expect(offered(tester).where((name) => name == 'Storage'), hasLength(1));
+      if (text.isNotEmpty) {
+        expect(offered(tester).skip(3), [
+          'Storage',
+          'Network, key net',
+          'no team, key nt',
+        ]);
+      }
+      expect(
+        tester.getSemantics(item('Storage')),
+        isSemantics(isChecked: true),
+      );
+      await tester.tap(item('Storage'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+    }
+    expect(api.queries, hasLength(reads + 1));
+
+    // Fixed choices and names that read alike stay apart.
+    const offers = {
+      'Owner': {alexId: 'alex@example.test'},
+      'Rule': {'disk': 'disk'},
+      'Source': {alexId: alexId},
+      'Team': {'nt': 'no team'},
+    };
+    for (final (name, index, shown, address) in [
+      ('Owner', 1, 'Acknowledged by me', 'owner=me'),
+      ('Rule', 1, 'disk', 'rule=disk'),
+      ('Source', 1, 'ID $alexId', 'source=$alexId'),
+      ('Team', 3, 'no team, key nt', 'team=key%3Ant'),
+    ]) {
+      final kind = ConsoleChoiceKind.values.byName(name.toLowerCase());
+      api
+        ..initial = named({kind: offers[name]!})
+        ..names = (kind, _) async => nameResult(kind, offers[name]!);
+      final browser = await open(tester, '/incidents', width: 390);
+      await tester.tap(choice('Filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(menuOf(name));
+      await tester.pumpAndSettle();
+      expect(hasFocus(find.byType(MenuItemButton).first), isTrue);
+      await tester.tap(find.byType(MenuItemButton).at(index));
+      await tester.pumpAndSettle();
+      expect('${browser.value.uri}', '/incidents?$address');
+      expect(hasFocus(menuOf(name, shown)), isTrue, reason: name);
+      expect(
+        find.bySemanticsLabel('Filters, 1 set, $shown'),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('Filters, 1 set'), findsOneWidget);
+    expect(find.text('no team nt'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  final wideNames = {
+    ConsoleChoiceKind.team: {'support-51': 'Support of the northern region'},
+    ConsoleChoiceKind.owner: {alexId: 'alexandra.long-name@example.test'},
+    ConsoleChoiceKind.rule: {'disk-pressure-high': 'disk-pressure-high'},
+    ConsoleChoiceKind.source: {alexId: 'monitor-east-production-cluster'},
+  };
+  const everyName =
+      'team=key%3Asupport-51&owner=$alexId&rule=disk-pressure-high&source=$alexId';
+  for (final (width, scale, lines) in [
+    (1440.0, 1.0, 1),
+    (1400.0, 1.0, 1),
+    (1217.0, 1.0, 2),
+    (901.0, 1.0, 2),
+    (760.0, 1.0, 2),
+    (680.0, 1.0, 2),
+    (390.0, 1.0, 0),
+    (320.0, 1.0, 0),
+    (1440.0, 2.0, 2),
+    (1217.0, 2.0, 0),
+    (390.0, 2.0, 0),
+    (320.0, 2.0, 0),
+  ]) {
+    testWidgets('NF16 Read and operate a menu at $width px and scale $scale', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      api
+        ..initial = named(wideNames)
+        ..names = (kind, _) async => nameResult(kind, {
+          ...wideNames[kind]!,
+          for (var n = 10; n < 59; n++) 'team-$n': 'Team $n',
+        }, more: true);
+      for (final (dark, height) in [(false, 900.0), (true, 420.0)]) {
+        await open(
+          tester,
+          '/incidents?$everyName',
+          width: width,
+          height: height,
+          scale: scale,
+          dark: dark,
+        );
+        final page = Offset.zero & tester.view.physicalSize;
+        if (lines == 0) {
+          await tester.tap(find.textContaining('Filters, 4 set'));
+          await tester.pumpAndSettle();
+        }
+        final status = tester.getRect(menuOf('Status'));
+        final buttons = ['Team', 'Owner', 'Rule', 'Source'].map(menuOf);
+        final widths = <double>[];
+        for (final button in buttons) {
+          final place = tester.getRect(button);
+          expect(place.left, greaterThanOrEqualTo(0));
+          expect(place.right, lessThanOrEqualTo(width));
+          widths.add(place.width);
+          if (lines == 1) expect(place.top, status.top);
+          if (lines == 2) expect(place.top, greaterThan(status.bottom));
+          if (lines > 0) {
+            expect(place.height, status.height);
+            expect(place.width, lessThanOrEqualTo(320 * scale));
+          }
+        }
+        final names = tester.renderObjectList<RenderParagraph>(
+          find.descendant(of: menuOf('Team'), matching: find.byType(RichText)),
+        );
+        expect(
+          names.any((name) => name.didExceedMaxLines),
+          lines > 0,
+        );
+
+        for (final name
+            in height == 900 ? ['Team'] : ['Team', 'Owner', 'Rule', 'Source']) {
+          await tester.ensureVisible(menuOf(name));
+          await tester.pumpAndSettle();
+          await tester.tap(menuOf(name));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getSemantics(menuOf(name)),
+            isSemantics(isExpanded: true),
+          );
+          final box = tester.getRect(dialog);
+          expect(page.expandToInclude(box), page, reason: name);
+          expect(spokenStatus(tester), startsWith('First 50 shown.'));
+          expect(
+            hasFocus(lines == 0 ? find.byType(MenuItemButton) : typing),
+            isTrue,
+          );
+          final field = tester.getRect(typing);
+          // The last name and the note are in reach of the keys.
+          if (lines == 0) await press(tester, LogicalKeyboardKey.home);
+          if (lines > 0) await press(tester, LogicalKeyboardKey.arrowDown);
+          await press(tester, LogicalKeyboardKey.end);
+          // Around the drawn part lies the room for a finger.
+          final last = tester.getRect(
+            find.descendant(
+              of: item('Team 58'),
+              matching: find.byType(InkWell),
+            ),
+          );
+          expect(hasFocus(item('Team 58')), isTrue);
+          expect(last.top, greaterThanOrEqualTo(field.bottom));
+          expect(last.bottom, lessThanOrEqualTo(box.bottom));
+          expect(tester.getRect(typing), field);
+          await press(tester, LogicalKeyboardKey.escape);
+          expect(dialog, findsNothing);
+          expect(hasFocus(menuOf(name)), isTrue);
+        }
+        expect(tester.takeException(), isNull);
+      }
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('NF16 Read and operate every state', (tester) async {
+    final semantics = tester.ensureSemantics();
+    api
+      ..initial = named({})
+      ..names = (kind, _) async => nameResult(kind, teams);
+    final browser = await open(tester, '/incidents');
+    final option = find.byType(MenuItemButton);
+    Focus.of(tester.element(find.text('Any team'))).requestFocus();
+    await tester.pumpAndSettle();
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      await press(tester, key);
+      expect(hasFocus(typing), isTrue);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(hasFocus(menuOf('Team')), isTrue);
+    }
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(
+      tester.getSemantics(dialog),
+      isSemantics(label: 'Team', namesRoute: true, scopesRoute: true),
+    );
+    final field = tester.getSemantics(
+      find.bySemanticsLabel('Find a team'),
+    );
+    expect(
+      field.getSemanticsData().hint,
+      'Any team includes incidents without a team.',
+    );
+    for (final (key, index) in [
+      (LogicalKeyboardKey.arrowDown, 0),
+      (LogicalKeyboardKey.end, 6),
+      (LogicalKeyboardKey.arrowDown, 6),
+      (LogicalKeyboardKey.arrowUp, 5),
+      (LogicalKeyboardKey.home, 0),
+      (LogicalKeyboardKey.arrowUp, null),
+      (LogicalKeyboardKey.tab, 0),
+    ]) {
+      await press(tester, key);
+      expect(hasFocus(index == null ? typing : option.at(index)), isTrue);
+    }
+    await shiftTab(tester);
+    expect(hasFocus(typing), isTrue);
+    await shiftTab(tester);
+    expect(dialog, findsNothing);
+    expect(hasFocus(menuOf('Team')), isTrue);
+    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(dialog, findsNothing);
+    expect(hasFocus(menuOf('Owner')), isTrue);
+
+    // Enter goes to the first match, and only a second Enter chooses it.
+    await shiftTab(tester);
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.enterText(typing, 'zz');
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(hasFocus(typing), isTrue);
+    await tester.enterText(typing, 'S');
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(hasFocus(item('Storage')), isTrue);
+    expect('${browser.value.uri}', '/incidents');
+    api.initial = named({.team: storageTeam});
+    await press(tester, LogicalKeyboardKey.enter);
+    expect('${browser.value.uri}', '/incidents?team=key%3Astorage');
+
+    // The fold closes the menu and hands its focus over.
+    await press(tester, LogicalKeyboardKey.enter);
+    tester.view.physicalSize = const Size(679, 900);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    final filters = find.widgetWithText(OutlinedButton, 'Filters, 1 set');
+    expect(hasFocus(filters), isTrue);
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.tap(menuOf('Team'));
+    await tester.pumpAndSettle();
+    expect(hasFocus(item('Storage')), isTrue);
+    await press(tester, LogicalKeyboardKey.escape);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(hasFocus(filters), isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('NF18 Slow, empty or failed lookup', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final first = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => first.future;
+    const gone =
+        '/incidents?team=key%3Ahidden&owner=$alexId&rule=x&source=$alexId';
+    await open(tester, gone);
+    for (final (name, chosen) in [
+      ('Team', 'Chosen team'),
+      ('Owner', 'Chosen person'),
+      ('Rule', 'Chosen rule'),
+      ('Source', 'Chosen source'),
+    ]) {
+      expect(menuOf(name, chosen), findsOneWidget);
+    }
+    first.complete(named({}));
+    api.nextSnapshot = null;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('hidden'), findsNothing);
+
+    for (final (kind, name, absent, none) in [
+      (ConsoleChoiceKind.team, 'Team', 'Team not available', 'team'),
+      (ConsoleChoiceKind.owner, 'Owner', 'Person not available', 'person'),
+      (ConsoleChoiceKind.rule, 'Rule', 'Rule not available', 'rule'),
+      (ConsoleChoiceKind.source, 'Source', 'Source not available', 'source'),
+    ]) {
+      final answer = Completer<ConsoleNameResult>();
+      api.names = (_, _) => answer.future;
+      await tester.tap(menuOf(name, absent));
+      await tester.pumpAndSettle();
+      expect(spokenStatus(tester), 'Loading names');
+      expect(tester.getSemantics(item(absent)), isSemantics(isChecked: true));
+      answer.complete(nameResult(kind, {}));
+      await tester.pumpAndSettle();
+      expect(spokenStatus(tester), 'There is no $none to choose yet.');
+      await tester.enterText(typing, 'zz');
+      await tester.pumpAndSettle();
+      timers.fireLatest();
+      await tester.pumpAndSettle();
+      expect(spokenStatus(tester), 'Nothing starts with "zz".');
+      expect(find.text('Nothing starts with "zz".'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+
+    // A failure waits for the reader, who reaches the button by Tab.
+    for (final (failure, says) in [
+      (
+        IncidentConsoleException(code: 'console_read_busy'),
+        'The server is busy. The names did not load.',
+      ),
+      (TimeoutException('slow'), 'The names did not load.'),
+    ]) {
+      api.names = (_, _) async => throw failure;
+      await tester.tap(menuOf('Team'));
+      await tester.pumpAndSettle();
+      expect(spokenStatus(tester), says);
+      expect(find.byType(MenuItemButton), findsNWidgets(4));
+      final again = choice('Try again');
+      for (final (shift, target) in [
+        (false, again),
+        (false, item('Team not available')),
+        (true, again),
+        (true, typing),
+        (false, again),
+      ]) {
+        shift
+            ? await shiftTab(tester)
+            : await press(tester, LogicalKeyboardKey.tab);
+        expect(hasFocus(target), isTrue);
+      }
+      api.names = (kind, _) async => nameResult(kind, teams);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(hasFocus(typing), isTrue);
+      expect(item('Network\u00a0\u00a0net'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+    await tester.tap(menuOf('Team'));
+    await tester.pumpAndSettle();
+    await tester.enterText(typing, 'a' * 255);
+    await tester.pumpAndSettle();
+    const long = 'Use at most 254 characters. This text has 255.';
+    expect(find.text(long), findsOneWidget);
+    expect(spokenStatus(tester), long);
+    semantics.dispose();
+  });
+
+  testWidgets('NF20 Read through a change', (tester) async {
+    final semantics = tester.ensureSemantics();
+    ConsoleIncidentSnapshot shown(
+      List<String> ids,
+      String team, {
+      Map<String, int>? groups,
+    }) => window(
+      [
+        for (final id in ids) incident(id),
+        for (final id in ['1038', '1036'])
+          incident(id, status: 'resolved', firing: 0),
+      ],
+      open: 4,
+      ended: 2,
+      matchedOpen: ids.length,
+      matchedEnded: 2,
+      groupCounts: groups ?? {for (final id in ids) id: ids.length},
+      names: nameResult(.team, {'storage': team}).items,
+    );
+    api
+      ..initial = shown(['1039', '1037'], 'Storage')
+      ..names = (kind, _) async => nameResult(kind, teams);
+    const path = '/incidents?group=team&team=key%3Astorage&owner=free';
+    final browser = await open(tester, path);
+    api.details.add(() async => members([member('10')]));
+    await tester.tap(row('1039'));
+    await tester.pumpAndSettle();
+    await tester.tap(menuOf('Team', 'Storage'));
+    await tester.pumpAndSettle();
+    final before = offered(tester);
+
+    // Somebody acknowledges 1039 and renames the team. The menu stays.
+    api.initial = shown(['1037'], 'Disks');
+    api.streams.last.add(FeedWakeUp());
+    await tester.pump();
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    expect(menuOf('Team', 'Disks, key storage'), findsOneWidget);
+    expect(offered(tester), before);
+    expect(hasFocus(typing), isTrue);
+    expect(api.lookups, hasLength(1));
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('Alert on node'), findsOneWidget);
+    expect(
+      status('Filtered: 1 of 4 open, 2 of 2 resolved or closed'),
+      findsOneWidget,
+    );
+    expect('${browser.value.uri}', path);
     semantics.dispose();
   });
 

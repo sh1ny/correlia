@@ -1185,7 +1185,7 @@ void main() {
     }) async {
       asked
           .removeAt(0)
-          .complete(choices(kind, names, more: more, stamp: stamp));
+          .complete(nameResult(kind, names, more: more, stamp: stamp));
       await flush();
     }
 

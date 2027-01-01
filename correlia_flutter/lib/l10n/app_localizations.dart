@@ -388,6 +388,150 @@ abstract class AppLocalizations {
   /// **'Groups open incidents. The group of the incident that comes first in the chosen order is at the top.'**
   String get groupNote;
 
+  /// No description provided for @nameChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Team} owner{Owner} rule{Rule} other{Source}}'**
+  String nameChoice(String kind);
+
+  /// No description provided for @nameAny.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Any team} owner{Any owner} rule{Any rule} other{Any source}}'**
+  String nameAny(String kind);
+
+  /// No description provided for @teamMine.
+  ///
+  /// In en, this message translates to:
+  /// **'My teams'**
+  String get teamMine;
+
+  /// Stands beside My teams
+  ///
+  /// In en, this message translates to:
+  /// **'where you are a member'**
+  String get teamMineNote;
+
+  /// No description provided for @teamNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No team'**
+  String get teamNone;
+
+  /// No description provided for @ownerMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledged by me'**
+  String get ownerMe;
+
+  /// No description provided for @ownerFree.
+  ///
+  /// In en, this message translates to:
+  /// **'Not acknowledged'**
+  String get ownerFree;
+
+  /// Takes the place of a name from a link until the server answers
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Chosen team} owner{Chosen person} rule{Chosen rule} other{Chosen source}}'**
+  String nameChosen(String kind);
+
+  /// Takes the place of a name that the server did not return, for whatever reason
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Team not available} owner{Person not available} rule{Rule not available} other{Source not available}}'**
+  String nameGone(String kind);
+
+  /// Speaks a team with its key
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, key {key}'**
+  String nameWithKey(String name, String key);
+
+  /// Takes the place of the name of a source that has none
+  ///
+  /// In en, this message translates to:
+  /// **'ID {id}'**
+  String sourceUnnamed(String id);
+
+  /// Spoken name of the field in the menu
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Find a team} owner{Find a person} rule{Find a rule} other{Find a source}}'**
+  String nameFind(String kind);
+
+  /// No description provided for @nameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Team name or key} owner{Email address} rule{Rule name} other{Source name or ID}}'**
+  String nameHint(String kind);
+
+  /// No description provided for @nameNote.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{Any team includes incidents without a team.} owner{The person who acknowledged the incident. Any owner includes incidents that nobody acknowledged.} rule{The rule that opened the incident.} other{Finds incidents with at least one alert from this source, current or past.}}'**
+  String nameNote(String kind);
+
+  /// No description provided for @namesLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading names'**
+  String get namesLoading;
+
+  /// No description provided for @namesSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for more names'**
+  String get namesSearching;
+
+  /// No description provided for @namesBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'The server is busy. The names did not load.'**
+  String get namesBusy;
+
+  /// No description provided for @namesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The names did not load.'**
+  String get namesFailed;
+
+  /// No description provided for @namesOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Names appear when the connection is back.'**
+  String get namesOffline;
+
+  /// No description provided for @namesMore.
+  ///
+  /// In en, this message translates to:
+  /// **'First 50 shown. Type more of {kind, select, team{the name or key} owner{the address} rule{the name} other{the name or ID}}.'**
+  String namesMore(String kind);
+
+  /// No description provided for @namesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind, select, team{There is no team to choose yet.} owner{There is no person to choose yet.} rule{There is no rule to choose yet.} other{There is no source to choose yet.}}'**
+  String namesNone(String kind);
+
+  /// No description provided for @namesUnmatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing starts with \"{text}\".'**
+  String namesUnmatched(String text);
+
+  /// No description provided for @nameLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 254 characters. This text has {count}.'**
+  String nameLong(int count);
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
   /// No description provided for @clearFilters.
   ///
   /// In en, this message translates to:

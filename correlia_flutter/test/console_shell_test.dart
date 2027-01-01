@@ -831,6 +831,10 @@ void main() {
       'Open and ended',
       'Any severity',
       'Most severe first',
+      'Any team',
+      'Any owner',
+      'Any rule',
+      'Any source',
     ];
     bool chooses(String text) => Focus.of(
       tester.element(find.text(text)),
@@ -1585,7 +1589,7 @@ void main() {
         return found;
       }
 
-      for (var i = 0; i < 16 && !hasFocus(); i++) {
+      for (var i = 0; i < 20 && !hasFocus(); i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
       }
@@ -2940,7 +2944,7 @@ void main() {
         'Before must be later than From.',
       ),
     ]) {
-      tester.view.physicalSize = Size(width, 900);
+      tester.view.physicalSize = Size(width, 1200);
       await reload(tester, '/incidents?st=open&$terms');
       expect(focusedField(tester, field), isTrue, reason: terms);
       expect(find.textContaining(error), findsWidgets, reason: terms);
@@ -3325,6 +3329,219 @@ void main() {
     await tapOn(tester, openingButton());
     expect(typed(tester, 'From'), isEmpty);
     expectStatus(null);
+  });
+
+  testWidgets('NF17 Count and clear', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    const id = '0190a6f0-1111-7000-8000-00000000000a';
+    const names = {
+      ConsoleChoiceKind.team: ('Team', 'storage', 'Storage'),
+      ConsoleChoiceKind.owner: ('Owner', id, 'alexandra.long@example.test'),
+      ConsoleChoiceKind.rule: ('Rule', 'disk-pressure', 'disk-pressure'),
+      ConsoleChoiceKind.source: ('Source', id, 'monitor-east'),
+    };
+    ConsoleIncidentSnapshot answer(Iterable<ConsoleChoiceKind> chosen) =>
+        window(
+          [incident('1042')],
+          open: 4,
+          ended: 2,
+          matchedOpen: 1,
+          matchedEnded: 0,
+          hiddenOpen: 2,
+          reasons: {'1042': false},
+          groupCounts: {'1042': 1},
+          names: [
+            for (final kind in chosen)
+              ConsoleNameChoice(
+                kind: kind,
+                id: names[kind]!.$2,
+                label: names[kind]!.$3,
+              ),
+          ],
+        );
+    incidents
+      ..initial = answer([])
+      ..names = (kind, _) async =>
+          nameResult(kind, {names[kind]!.$2: names[kind]!.$3});
+    const times = 'from=2026-12-30T13:05:00Z&until=2026-12-30T13:11:00Z';
+    final browser = await start(
+      tester,
+      path:
+          '/incidents?st=open&severity=error&sort=new&q=full&group=team&$times',
+      clock: () => reader,
+    );
+    await tester.pumpAndSettle();
+    await enter(tester, 'Search incidents', 'draft');
+    await tapOn(tester, openingButton());
+    await enter(tester, 'Before', '14:30');
+
+    // Each choice applies at once and leaves both drafts alone.
+    final applied = <ConsoleChoiceKind>[];
+    for (final MapEntry(key: kind, value: (name, _, label)) in names.entries) {
+      final reads = incidents.queries.length;
+      incidents.initial = answer(applied..add(kind));
+      await tapOn(tester, find.bySemanticsLabel(RegExp('^$name: ')));
+      await tapOn(tester, find.widgetWithText(MenuItemButton, label));
+      expect(incidents.queries.length, reads + 1, reason: name);
+    }
+    final all = incidents.queries.last;
+    expect(
+      all,
+      choices(
+        status: .open,
+        severity: .error,
+        sort: .newest,
+        group: .team,
+        q: 'full',
+        from: '2026-12-30T13:05:00Z',
+        until: '2026-12-30T13:11:00Z',
+        team: 'key:storage',
+        owner: id,
+        rule: 'disk-pressure',
+        source: id,
+      ),
+    );
+    expect(typed(tester, 'Search incidents'), 'draft');
+    expect(find.textContaining('Filtered: 1 of 4'), findsOneWidget);
+    expect(find.text('4 open'), findsOneWidget);
+    expect(find.text('Found in a past alert'), findsOneWidget);
+    expect(find.textContaining("rule's threshold"), findsNothing);
+
+    // Filters counts each name once and cuts long ones only for the eye.
+    tester.view.physicalSize = const Size(390, 900);
+    await tester.pumpAndSettle();
+    const summary =
+        'Open only, error and above, opened 14:05 to 14:11, Storage, '
+        'alexandra.long@example.test, disk-pressure, monitor-east, '
+        'by\u00a0team, newest first';
+    final filters = find.bySemanticsLabel('Filters, 7 set, $summary');
+    final line = find.text(
+      summary.replaceFirst('example.test', 'example.t…'),
+    );
+    expect(line, findsOneWidget);
+    expect(
+      tester.getTopLeft(line).dy,
+      greaterThan(tester.getBottomLeft(find.text('Filters, 7 set')).dy),
+    );
+
+    // Any drops one kind. Ended incidents keep the names.
+    await tapOn(tester, filters);
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Rule: ')));
+    await tapOn(tester, find.widgetWithText(MenuItemButton, 'Any rule'));
+    expect(incidents.queries.last, all.copyWith(rule: null));
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Team: ')));
+    await tapOn(tester, find.widgetWithText(MenuItemButton, 'No team'));
+    expect(find.text('Filters, 6 set'), findsOneWidget);
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Status: ')));
+    await tapOn(tester, find.byType(MenuItemButton).at(2));
+    expect(find.bySemanticsLabel('Team: No team'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Group: ')), findsNothing);
+    expect(find.bySemanticsLabel('Order: Last change first'), findsOneWidget);
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect('${browser!.value.uri}', '/incidents?sort=new&group=team');
+    expect(typed(tester, 'Search incidents'), isEmpty);
+
+    // A wrong time locks the names until it is corrected.
+    await browseTo(tester, browser, '/incidents?from=soon&team=none');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Team: No team')),
+      isSemantics(hasEnabledState: true, isEnabled: false),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('NF21 Rights and recovery', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    Finder button(String name) => find.bySemanticsLabel(RegExp('^$name: '));
+    Finder option(String text) => find.widgetWithText(MenuItemButton, text);
+    const storage = {'storage': 'Storage'};
+    final held = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      names: nameResult(.team, storage).items,
+    );
+    incidents
+      ..initial = held
+      ..names = (kind, _) async => nameResult(kind, {...storage, 'net': 'Net'});
+    const path = '/incidents?team=key%3Astorage&owner=free';
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+
+    // Offline the names go. The choices made can still be undone.
+    await tapOn(tester, button('Team'));
+    expect(option('Net'), findsOneWidget);
+    for (final list in [alerts.streams, incidents.streams]) {
+      list.last.addError(TimeoutException('transport gone'));
+    }
+    await settle(tester);
+    expect(option('Net'), findsNothing);
+    expect(option('Storage'), findsOneWidget);
+    expect(
+      find.text('Names appear when the connection is back.'),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    final (reads, asked) = (incidents.queries.length, incidents.lookups.length);
+    await tapOn(tester, button('Owner'));
+    await tapOn(tester, option('Any owner'));
+    expect('${browser!.value.uri}', '/incidents?team=key%3Astorage');
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    expect(
+      (incidents.queries.length, incidents.lookups.length),
+      (reads, asked),
+    );
+    await retryAfter(tester, 1);
+    expect(incidents.queries.last, choices(team: 'key:storage'));
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+
+    // Losing the team closes the menu and looks like a team that never was.
+    await tapOn(tester, button('Team'));
+    final late = Completer<ConsoleNameResult>();
+    incidents.names = (_, _) => late.future;
+    await tester.enterText(
+      find.descendant(
+        of: spokenField('Find a team'),
+        matching: find.byType(TextField),
+      ),
+      'é',
+    );
+    timers.fireLatest();
+    incidents.initial = window(
+      [],
+      matchedOpen: 0,
+      matchedEnded: 0,
+      stamp: 'b',
+      names: [],
+    );
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    final fresh = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => fresh.future;
+    await check(tester, 'incidents');
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.textContaining('Storage'), findsNothing);
+    expect(find.bySemanticsLabel('Team: Chosen team'), findsOneWidget);
+    fresh.complete(incidents.initial);
+    late.complete(nameResult(.team, storage));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Team: Team not available'), findsOneWidget);
+    expect(find.textContaining('Storage'), findsNothing);
+    expect('${browser.value.uri}', '/incidents?team=key%3Astorage');
+
+    // A refusal leaves no data, and signing out keeps only the address.
+    incidents
+      ..nextSnapshot = null
+      ..names = (_, _) async => throw noSession;
+    await tapOn(tester, button('Team'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    semantics.dispose();
   });
 
   testWidgets('SG12-G Choose and clear', (tester) async {
