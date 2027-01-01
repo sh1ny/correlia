@@ -267,11 +267,11 @@ T3. Competing devices
 
 ```mermaid
 sequenceDiagram
-  A->>DB: lock active person and check session
+  A->>DB: lock active person
   B->>DB: request same person lock
   A->>DB: insert tenth and commit
   DB-->>B: lock granted
-  B->>DB: check session then read ten
+  B->>DB: read ten
   DB-->>B: full, no insert
 ```
 
