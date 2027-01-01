@@ -3904,7 +3904,13 @@ void main() {
     ConsoleIncidentStatus status = .all,
     ConsoleIncidentSeverity severity = .any,
     ConsoleIncidentSort sort = .severity,
-  }) => ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
+    ConsoleIncidentGroup? group,
+  }) => ConsoleIncidentQuery(
+    status: status,
+    severity: severity,
+    sort: sort,
+    group: group,
+  );
 
   /// Opens the whole console at [path] in a window of [width].
   Future<PlatformRouteInformationProvider> open(
@@ -4528,6 +4534,248 @@ void main() {
     });
   }
 
+  // The width of the window, the text scale, and whether all choices fit.
+  for (final (width, scale, direct) in [
+    (1440.0, 1.0, true),
+    (1400.0, 1.0, true),
+    (1217.0, 1.0, true),
+    (901.0, 1.0, true),
+    (760.0, 1.0, true),
+    (680.0, 1.0, true),
+    (390.0, 1.0, false),
+    (320.0, 1.0, false),
+    (1440.0, 2.0, true),
+    (1400.0, 2.0, true),
+    (1217.0, 2.0, false),
+    (901.0, 2.0, false),
+    (760.0, 2.0, false),
+    (680.0, 2.0, false),
+    (390.0, 2.0, false),
+    (320.0, 2.0, false),
+  ]) {
+    testWidgets(
+      'SG15-G Reach the menu across folds at $width px and scale $scale',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        api.initial = window(
+          [incident('1')],
+          matchedOpen: 1,
+          matchedEnded: 0,
+          reasons: {},
+          groupCounts: {'1': 1},
+        );
+        for (final dark in [false, true]) {
+          final browser = await open(
+            tester,
+            '$everyChoice&group=team',
+            width: width,
+            height: 1000 * scale,
+            scale: scale,
+            dark: dark,
+          );
+          final page = Offset.zero & tester.view.physicalSize;
+          final group = find.bySemanticsLabel(RegExp('^Group: '));
+          final order = find.bySemanticsLabel(RegExp('^Order: '));
+          if (direct) {
+            final line = tester.getRect(field('Search incidents'));
+            expect(line.width, greaterThanOrEqualTo(176 * scale));
+            expect(tester.getRect(group).center.dy, line.center.dy);
+            expect(
+              tester.getRect(group).right,
+              within(distance: .5, from: tester.getRect(order).right),
+            );
+            expect(
+              tester.getRect(order).top,
+              greaterThan(tester.getRect(group).bottom),
+            );
+          } else {
+            expect(group, findsNothing);
+            await tester.tap(
+              find.bySemanticsLabel(
+                'Filters, 3 set, Open only, error and above, '
+                'opened 14:05 to 14:10, by\u00a0team, newest first',
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              tester.getRect(group).top,
+              greaterThan(tester.getRect(order).bottom),
+            );
+            expect(
+              tester.getRect(find.text('Clear filters')).top,
+              greaterThan(tester.getRect(group).bottom),
+            );
+          }
+          final place = tester.getRect(group);
+          expect(page.expandToInclude(place), page);
+          expect(
+            place.height,
+            greaterThanOrEqualTo(direct && width >= 700 * scale ? 32 : 44),
+          );
+
+          // Down opens at the checked value. Enter applies another one once.
+          await tester.tap(group);
+          await tester.pumpAndSettle();
+          const names = ['Not grouped', 'By team', 'By rule', 'By owner'];
+          expect(
+            [
+              for (final button in tester.widgetList(
+                find.descendant(
+                  of: find.byType(MenuItemButton),
+                  matching: find.byType(Text),
+                ),
+              ))
+                (button as Text).data,
+            ],
+            names,
+          );
+          const note =
+              'Groups open incidents. The group of the incident that comes '
+              'first in the chosen order is at the top.';
+          final box = tester.getRect(find.text(note));
+          expect(page.expandToInclude(box), page);
+          expect(
+            tester.getSemantics(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics &&
+                    widget.properties.role == SemanticsRole.menu,
+              ),
+            ),
+            isSemantics(label: 'Group', hint: note),
+          );
+          expect(tester.getSemantics(group), isSemantics(isExpanded: true));
+          await press(tester, LogicalKeyboardKey.escape);
+          expect(hasFocus(choice('By team').last), isTrue);
+          await press(tester, LogicalKeyboardKey.arrowDown);
+          expect(hasFocus(item('By team')), isTrue);
+          for (final (key, name) in [
+            (LogicalKeyboardKey.home, names.first),
+            (LogicalKeyboardKey.end, names.last),
+          ]) {
+            await press(tester, key);
+            expect(hasFocus(item(name)), isTrue, reason: name);
+          }
+          final reads = api.queries.length;
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(api.queries, hasLength(reads + 1));
+          expect(browser.value.uri.queryParameters['group'], 'owner');
+          expect(hasFocus(choice('By owner').last), isTrue);
+          expect(find.bySemanticsLabel('Group: By owner'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+        semantics.dispose();
+      },
+    );
+  }
+
+  testWidgets('SG15-G Reach the menu across folds by keyboard', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {'1': 1},
+    );
+    // The hint shortens beside a range. A long range gives way to the field.
+    for (final (until, range, hint) in [
+      ('2026-11-10T13:10:00Z', '14:05 to 14:10', 'Search incidents'),
+      (
+        '2026-11-12T13:10:00Z',
+        'Opening times set',
+        'Number, rule, host, owner or alert',
+      ),
+    ]) {
+      await open(
+        tester,
+        '/incidents?from=2026-11-10T13:05:00Z&until=$until&group=rule',
+        width: 680,
+      );
+      final search = field('Search incidents');
+      expect(find.textContaining(range), findsOneWidget);
+      expect(tester.getRect(search).width, greaterThanOrEqualTo(176));
+      expect(
+        find.descendant(of: search, matching: find.text(hint)),
+        findsOneWidget,
+      );
+    }
+    Future<void> resize(double width) async {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNothing);
+    }
+
+    Future<void> back() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(tester, LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+
+    // Tab goes from the times to the group and on to the next line.
+    Focus.of(tester.element(find.text('Opening times set'))).requestFocus();
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(hasFocus(choice('By rule')), isTrue);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(hasFocus(choice('Open and ended')), isTrue);
+    await back();
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(hasFocus(choice('Open and ended')), isTrue);
+    await back();
+    await back();
+    expect(hasFocus(find.text('Opening times set')), isFalse);
+    expect(hasFocus(choice('Opening times set')), isTrue);
+
+    // An open menu closes at the fold, which takes its focus over.
+    await tester.tap(choice('By rule'));
+    await tester.pumpAndSettle();
+    await resize(679);
+    final filters = find.widgetWithText(OutlinedButton, 'Filters, 1 set');
+    expect(hasFocus(filters), isTrue);
+    await press(tester, LogicalKeyboardKey.enter);
+    await pick(tester, 'By rule', 'By team');
+    expect(hasFocus(choice('By team')), isTrue);
+    await resize(680);
+    expect(hasFocus(choice('By team')), isTrue);
+    await resize(679);
+    expect(hasFocus(filters), isTrue);
+
+    // Escape closes the menu before Filters.
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.tap(choice('By team'));
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(hasFocus(choice('By team')), isTrue);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(hasFocus(filters), isTrue);
+
+    // Grouping alone tints Filters and shows no default order beside it.
+    await tester.tap(filters);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel('Filters, By\u00a0team'),
+      findsOneWidget,
+    );
+    await tester.tap(row('1'));
+    await tester.pumpAndSettle();
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      final expanded = tester.widget<IncidentRow>(find.byType(IncidentRow));
+      await press(tester, key);
+      expect(
+        tester.widget<IncidentRow>(find.byType(IncidentRow)).open,
+        isNot(expanded.open),
+      );
+    }
+    semantics.dispose();
+  });
+
   testWidgets('SG15 Operate the controls by keyboard across the fold', (
     tester,
   ) async {
@@ -4575,6 +4823,7 @@ void main() {
     await goTo(field('Before'));
     await goTo(choice('Apply'));
     await goTo(find.widgetWithText(TextButton, 'Remove times'));
+    await goTo(choice('Not grouped'));
     await goTo(choice('Open only'));
     // A menu takes the place of the box.
     await press(tester, LogicalKeyboardKey.arrowDown);

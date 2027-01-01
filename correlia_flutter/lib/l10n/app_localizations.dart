@@ -352,6 +352,42 @@ abstract class AppLocalizations {
   /// **'Ordered by last change'**
   String get orderOfEnded;
 
+  /// No description provided for @groupChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get groupChoice;
+
+  /// No description provided for @groupNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not grouped'**
+  String get groupNone;
+
+  /// No description provided for @groupTeam.
+  ///
+  /// In en, this message translates to:
+  /// **'By team'**
+  String get groupTeam;
+
+  /// No description provided for @groupRule.
+  ///
+  /// In en, this message translates to:
+  /// **'By rule'**
+  String get groupRule;
+
+  /// No description provided for @groupOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'By owner'**
+  String get groupOwner;
+
+  /// No description provided for @groupNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Groups open incidents. The group of the incident that comes first in the chosen order is at the top.'**
+  String get groupNote;
+
   /// No description provided for @clearFilters.
   ///
   /// In en, this message translates to:
@@ -364,7 +400,19 @@ abstract class AppLocalizations {
   /// **'Keeps the order'**
   String get keepsOrder;
 
-  /// Opens the choices in a narrow window. The count leaves out the order
+  /// No description provided for @keepsGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps the group'**
+  String get keepsGroup;
+
+  /// No description provided for @keepsBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps order and group'**
+  String get keepsBoth;
+
+  /// Opens the choices in a narrow window. The count leaves out the order and the group
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =0{Filters} other{Filters, {count} set}}'**

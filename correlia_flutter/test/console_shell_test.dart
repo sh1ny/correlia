@@ -827,6 +827,7 @@ void main() {
     const choices = [
       'Search',
       'Any opening time',
+      'Not grouped',
       'Open and ended',
       'Any severity',
       'Most severe first',
@@ -3124,6 +3125,156 @@ void main() {
     await tapOn(tester, openingButton());
     expect(typed(tester, 'From'), isEmpty);
     expectStatus(null);
+  });
+
+  testWidgets('SG12-G Choose and clear', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      hiddenOpen: 2,
+      hiddenResolved: 1,
+      reasons: {},
+      groupCounts: {'1': 1},
+    );
+    Finder button(String name) => find.bySemanticsLabel(RegExp('^$name: '));
+    Finder shown(String name, String value) =>
+        find.bySemanticsLabel('$name: $value');
+    final hidden = find.textContaining("rule's threshold");
+    const pasted = '2026-12-30T13:05:00.123Z';
+    const path = '/incidents?sort=new&q=full&from=$pasted';
+    final reports = recordHistory(tester, path);
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+    incidents.details.add(() async => members([member('10')]));
+    await tapOn(tester, find.byKey(const ValueKey('incident-1')));
+    expect(find.text('Alert on node'), findsOneWidget);
+    await enter(tester, 'Search incidents', 'db');
+    await tapOn(tester, openingButton());
+    await enter(tester, 'Before', '14:10');
+    reports.clear();
+    var reads = incidents.queries.length;
+
+    // The menu takes the place of the box. Both drafts wait on.
+    await tapOn(tester, button('Group'));
+    expect(spokenField('Before'), findsNothing);
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    final chosen = choices(
+      sort: .newest,
+      q: 'full',
+      from: pasted,
+      group: .team,
+    );
+    expect(incidents.queries.skip(reads), [chosen]);
+    expect(reports.where((report) => !report.$2), hasLength(1));
+    expect(
+      browser!.value.uri.queryParameters,
+      {'sort': 'new', 'q': 'full', 'from': pasted, 'group': 'team'},
+    );
+    expect(find.text('Alert on node'), findsNothing);
+    expect(typed(tester, 'Search incidents'), 'db');
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'Before'), endsWith('14:10'));
+    expect(
+      find.textContaining('not applied yet', findRichText: true),
+      findsOneWidget,
+    );
+
+    // The same choice again is no work.
+    await tapOn(tester, button('Group'));
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    expect(incidents.queries.length, reads + 1);
+    expect(reports.where((report) => !report.$2), hasLength(1));
+
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(sort: .newest, group: .team));
+    expect('${browser.value.uri}', '/incidents?sort=new&group=team');
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    expect(signInButton('Clear filters'), findsNothing);
+    expect(hidden, findsNWidgets(2));
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'Before'), isEmpty);
+
+    // Ended incidents have neither choice. Both come back unchanged.
+    await tapOn(tester, button('Status'));
+    await tapOn(tester, find.byType(MenuItemButton).at(2));
+    expect('${browser.value.uri}', '/incidents?st=ended&sort=new&group=team');
+    expect(find.text('Ordered by last change'), findsOneWidget);
+    expect(button('Group'), findsNothing);
+    expect(button('Order'), findsNothing);
+    await tapOn(tester, button('Status'));
+    await tapOn(tester, find.byType(MenuItemButton).at(0));
+    expect('${browser.value.uri}', '/incidents?sort=new&group=team');
+    expect(shown('Group', 'By team'), findsOneWidget);
+    expect(shown('Order', 'Newest first'), findsOneWidget);
+
+    // A wrong time locks the group until it is corrected.
+    await browseTo(tester, browser, '/incidents?from=soon&group=team');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(shown('Group', 'By team')),
+      isSemantics(hasEnabledState: true, isEnabled: false),
+    );
+    await enter(tester, 'From', '14:05');
+    await press(tester, 'Apply');
+    await tester.pumpAndSettle();
+    await tapOn(tester, button('Group'));
+    await tapOn(tester, find.byType(MenuItemButton).at(0));
+    expect(incidents.queries.last, choices(from: '2026-12-30T13:05:00Z'));
+
+    // Filters says what Clear keeps, and stays open after it.
+    tester.view.physicalSize = const Size(390, 900);
+    final filters = find.bySemanticsLabel(RegExp('^Filters'));
+    for (final (terms, note) in [
+      ('', null),
+      ('&group=team', 'Keeps the group'),
+      ('&sort=new', 'Keeps the order'),
+      ('&sort=new&group=team', 'Keeps order and group'),
+      ('&sort=new&group=team&st=ended', null),
+    ]) {
+      await browseTo(tester, browser, '/incidents?q=full$terms');
+      await tester.pumpAndSettle();
+      if (button('Status').evaluate().isEmpty) await tapOn(tester, filters);
+      final notes = find.textContaining(RegExp('^Keeps '));
+      expect(notes, note == null ? findsNothing : findsOneWidget);
+      if (note != null) expect(find.text(note), findsOneWidget);
+      await press(tester, 'Clear filters');
+      await tester.pumpAndSettle();
+      expect(notes, findsNothing);
+      expect(signInButton('Clear filters'), findsNothing);
+      expect(
+        tester.getSemantics(shown('Status', 'Open and ended')),
+        isSemantics(isFocused: true),
+        reason: terms,
+      );
+    }
+
+    // From the list, a closed Filters takes the focus.
+    reads = incidents.queries.length;
+    final found = incidents.initial;
+    incidents.initial = window(
+      [],
+      open: 1,
+      matchedOpen: 0,
+      matchedEnded: 0,
+      reasons: {},
+      groupCounts: {},
+    );
+    await browseTo(tester, browser, '/incidents?q=none&group=team');
+    await tester.pumpAndSettle();
+    if (button('Status').evaluate().isNotEmpty) await tapOn(tester, filters);
+    incidents.initial = found;
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.skip(reads), [
+      choices(q: 'none', group: .team),
+      choices(group: .team),
+    ]);
+    expect(tester.getSemantics(filters), isSemantics(isFocused: true));
+    semantics.dispose();
   });
 
   testWidgets('SG12 a click reaches the field under its open note', (

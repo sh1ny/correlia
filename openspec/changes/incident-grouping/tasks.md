@@ -15,8 +15,8 @@
 | change-feed → Count readable open groups and label returned teams | SG9-G Wire choices | `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG9-G Wire choices` | green |
 | change-feed → Count readable open groups and label returned teams | SG10-G Mixed responses | `correlia_flutter/test/incident_feed_controller_test.dart` | `SG10-G Mixed responses` | green |
 | change-feed → Count readable open groups and label returned teams | SG11-G Quiet and busy grouped reads | `correlia_server/test/db/incident_console_read_budget_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG11-G Quiet and busy grouped reads` | green |
-| operator-console → Choose grouping without applying drafts | SG12-G Choose and clear | `correlia_flutter/test/console_shell_test.dart` | `SG12-G Choose and clear` | red |
-| operator-console → Choose grouping without applying drafts | SG15-G Reach the menu across folds | `correlia_flutter/test/incident_console_test.dart` | `SG15-G Reach the menu across folds` | red |
+| operator-console → Choose grouping without applying drafts | SG12-G Choose and clear | `correlia_flutter/test/console_shell_test.dart` | `SG12-G Choose and clear` | green |
+| operator-console → Choose grouping without applying drafts | SG15-G Reach the menu across folds | `correlia_flutter/test/incident_console_test.dart` | `SG15-G Reach the menu across folds` | green |
 | operator-console → Explain the group and the omissions | SG16-G Names and counts | `correlia_flutter/test/incident_console_test.dart` | `SG16-G Names and counts` | red |
 | operator-console → Explain the group and the omissions | SG16-L Partial and absent groups | `correlia_flutter/test/incident_console_test.dart` | `SG16-L Partial and absent groups` | red |
 | operator-console → Hold grouped positions until the reader is ready | SG17 Groups change while reading | `correlia_flutter/test/incident_console_test.dart` | `SG17 Groups change while reading` | red |
@@ -37,8 +37,8 @@ Round one returned APPROVE_WITH_CHANGES without blockers. The coordinator owns t
 
 ## 3. Operate Group in both layouts
 
-- [ ] 3.1 Start SG12-G and SG15-G red. Exercise direct and folded choices, menu dismissal across folds, draft preservation, reset, invalid time correction, combined restrictions, Ended only and all Clear notes. Check that Clear leaves Filters open with Status focused and that a closed disclosure takes focus instead. At 680 px check the search field and shortened hint beside Group. Use the existing keyboard, semantics and layout helpers at the design widths, scales, short heights and both themes.
-- [ ] 3.2 Extend IncidentControls, the range fit calculation and English messages. Reuse the choice menu, disclosure and focus handling. At L:166 use `defaultIncidentQuery.copyWith(sort: _query.sort, group: _query.group)` for the filter comparison. Keep both threshold lines with grouping alone. Pass SG12-G, SG15-G, IQ11/13 and SG12 through SG15 including no-op, first read, blur and fold cases. Verify one history step, immediate panel reset and no change to the typed time precision.
+- [x] 3.1 Start SG12-G and SG15-G red. Exercise direct and folded choices, menu dismissal across folds, draft preservation, reset, invalid time correction, combined restrictions, Ended only and all Clear notes. Check that Clear leaves Filters open with Status focused and that a closed disclosure takes focus instead. At 680 px check the search field and shortened hint beside Group. Use the existing keyboard, semantics and layout helpers at the design widths, scales, short heights and both themes.
+- [x] 3.2 Extend IncidentControls, the range fit calculation and English messages. Reuse the choice menu, disclosure and focus handling. At L:166 use `defaultIncidentQuery.copyWith(sort: _query.sort, group: _query.group)` for the filter comparison. Keep both threshold lines with grouping alone. Pass SG12-G, SG15-G, IQ11/13 and SG12 through SG15 including no-op, first read, blur and fold cases. Verify one history step, immediate panel reset and no change to the typed time precision.
 
 ## 4. Keep headings and live positions honest
 

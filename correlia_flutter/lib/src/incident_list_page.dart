@@ -164,7 +164,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   ConsoleIncidentQuery get _query => _controller.query ?? defaultIncidentQuery;
   bool get _filtered =>
-      _query != defaultIncidentQuery.copyWith(sort: _query.sort);
+      _query !=
+      defaultIncidentQuery.copyWith(sort: _query.sort, group: _query.group);
 
   bool _keyboardInput(KeyEvent event) {
     if (event is KeyDownEvent && !_keyboardFocus) {
