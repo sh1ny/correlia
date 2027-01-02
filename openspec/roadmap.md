@@ -104,11 +104,13 @@ every request, and a person reads and acts only on incidents of their teams.
      addresses. Apply access in the query. Show the first 500 matches, open before ended, and how
      many were left out. Hide both lines about hidden groups under any filter. On phones put filters
      behind one button.
-   - D `incident-search-and-grouping` adds server search, an opening time range with a field error
-     for a malformed time (ID-5), and grouping by team, rule or owner.
+   - D, in two pull requests: `incident-search-and-times` adds server search and an opening time
+     range with a field error for a malformed time (ID-5). `incident-grouping` adds grouping by team,
+     rule or owner.
    - E `incident-name-filters` adds server searches for team, owner, rule and source names.
-   - F `personal-incident-views` adds built-ins and saves views per person on the server. Views
-     with search text have no count. Other counts cover only readable incidents.
+   - F `personal-incident-views` adds three built-in views and up to ten saved views per person on
+     the server. The views show no numbers (owner, 2027-01-02): a number would show only while the
+     box with the views is open, one click from the real total, and counting a busy source was too slow.
 
    Add each entry with its page. Set up starts with Grouping rules in M4 change 5. Run starts with
    People and access in M4b change 1, which also adds Your sessions under the account. M4b change 3
