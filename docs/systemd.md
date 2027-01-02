@@ -30,7 +30,7 @@ Run the rest of this guide on the server, in the unpacked source folder. Stop at
 ```sh
 sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
   --shell /usr/sbin/nologin correlia
-release=/opt/correlia/releases/0.1.0
+release=/opt/correlia/releases/$(cat VERSION)
 sudo install -d -m 0755 /opt/correlia /opt/correlia/releases
 sudo mkdir -m 0755 "$release" &&
 sudo cp -a --no-preserve=ownership ../correlia-native/. "$release/" &&
@@ -139,10 +139,10 @@ Never put a password in `correlia.env`.
 
 ## Start
 
-With PostgreSQL and NATS running, check the plugin and prepare the stream. Do this before the first start of every version:
+With PostgreSQL and NATS running, check the plugin and prepare the stream. Do this before the first start of every version. If you opened a new shell, set `release` to the installed folder for that version first:
 
 ```sh
-cd /opt/correlia/releases/0.1.0
+cd "${release:?Set release to the installed folder}"
 sudo -u correlia bin/correlia-plugins verify --dir plugins
 sudo -u correlia ./evaluation stream-init --local
 ```
@@ -152,7 +152,7 @@ If either one fails, do not start Correlia. The second command creates the strea
 Select the version and start it:
 
 ```sh
-sudo ln -s releases/0.1.0 /opt/correlia/current
+sudo ln -s "$release" /opt/correlia/current
 sudo systemctl daemon-reload
 sudo systemd-analyze verify /etc/systemd/system/correlia.service
 sudo systemctl enable --now correlia
@@ -201,7 +201,10 @@ From now on only this name can sign in, not `http://127.0.0.1:18082`. The [Compo
 
 Read the release notes first. Keep the old folder until you trust the new version.
 
-1. Build the new version and copy it to its own folder under `/opt/correlia/releases`, with the seven lines under [Install the files](#install-the-files) that start at `release=`. Put the new version in the first one. Do not run `make-private` again.
+For 0.2.0, [allow time for the firing-alert index](ingest-pipeline.md#upgrade-for-team-reads).
+Let workers finish pending work after you pause the senders. Reload open consoles after the upgrade.
+
+1. Build the new version. In the new unpacked source folder, run the seven lines under [Install the files](#install-the-files) that start at `release=`. Do not run `make-private` again.
 2. Pause the senders. Save the revision and the snapshot ID that are in use:
 
    ```sh

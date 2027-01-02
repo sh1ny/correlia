@@ -100,7 +100,7 @@ Until the first admin exists, every start prints a new line in the server log:
 
 Only the token from the latest start works.
 
-![First-admin form in Correlia 0.1.0, before any token or address is entered](screenshots/first-sign-in.png)
+![First-admin form before you enter the setup token or email address](screenshots/first-sign-in.png)
 
 1. Open `/first-admin` in the console. Paste the token, enter your email address and choose "Send me a code". The page marks a wrong token and sends nothing.
 2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents. Your address and the role "Admin" are at the bottom of the navigation.
@@ -254,7 +254,7 @@ Do not delete or change a key with SQL. Nothing can take back what somebody has 
 |---|---|---|---|---|
 | `firstAdmin`, `codeSignIn` | yes | yes | yes | yes |
 | `me.get`, `status.signOutDevice` | no | yes | yes | yes |
-| Alert and incident lists, live updates | no | yes | yes | yes |
+| Alert and incident lists, live updates, incident filter choices and personal views | no | yes | yes | yes |
 | `ruleSimulator`, `mappingPreview`, `icinga2Stream` | no | no | yes | yes |
 | `incidentOperator`, all eight calls including `listNotes`, for incidents without a team | no | no | yes | yes |
 | `deadLetter`, all four calls | no | no | no | yes |
@@ -274,6 +274,9 @@ Alert sources use their own credentials. A source credential opens none of these
 New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. In the incident list Correlia replaces the ID with the person's email address. Everyone who is signed in sees that address, also after the person was removed. The list then says so. [Incident read API](console-feed.md#incident-read-api) describes the fields. Entries that a machine made before this rule keep the machine's name.
 
 ## Access in 0.1.0
+
+For the current release, see [Who may do what](#who-may-do-what). The following limits
+apply only to installations still running 0.1.0.
 
 In the 0.1.0 release, every signed-in role can read both lists and receive live updates. Correlia
 does not filter those reads or the simulator's stored events by team. There is no supported way

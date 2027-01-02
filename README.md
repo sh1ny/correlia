@@ -51,15 +51,34 @@ evaluation installation to production or move an installation between Compose an
 3. [Send the example alert](tool/evaluation/bundle/README.md#send-an-alert). Find `CorreliaExample`
    in **Incidents** and select its row to see why it grouped and which alerts belong to it.
 
-![Correlia 0.1.0 incidents list with fictional open and resolved incidents](docs/screenshots/incidents-list.png)
+![The console lists six open incidents and one resolved incident from fictional alerts](docs/screenshots/incidents-list.png)
 
-In 0.1.0, everyone who signs in can read the live Alerts and Incidents lists. In the browser you
-can filter firing alerts, expand incidents, load more member alerts and follow links to related
-incidents in the current list. To acknowledge, close, merge, split, link or work with private
-notes, operators and admins use the [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc).
-The browser has no controls for those actions. Only admins can manage people or replay failed
-deliveries. The release does not support creating teams or hiding incident reads by team.
-See [access in 0.1.0](docs/sign-in.md#access-in-010).
+The console described here is in 0.2.0. Open `/` or `/incidents` for **Incidents**.
+Under **Watch**, choose **Alerts** for firing alerts, or go to `/alerts`. On a small
+screen, open the menu at the top left. Your address, installation role and **Sign out**
+are at the bottom. Both lists show [source names](docs/ingest-pipeline.md#name-a-source)
+when configured. You can filter Alerts by name or ID.
+
+To find an incident, type part of an alert summary and press Enter. Choose **Any opening time**
+to set a time range. Filter by status, severity, team, owner, rule or source. You can order
+open incidents by severity, opening time or last change, then group them by team, rule or
+owner. This changes the list, not which alerts belong together.
+
+The button beside **Incidents** opens your [views](docs/console-feed.md#choose-or-save-a-view).
+Try **Waiting for my teams**, or save your own choices. The menu shows names without counts.
+Check the address before you share it. It includes your search text.
+
+Without teams, everyone who signs in can read all incidents and alerts. An admin can
+[create teams](docs/sign-in.md#create-a-team-step-by-step) and assign roles through the API.
+[Name a team in a correlation rule](docs/ingest-pipeline.md#define-correlation-rules) to
+assign new incidents to it. Only team members and installation admins can read those
+incidents. An alert can belong to several incidents. [How Correlia checks access](docs/console-feed.md#what-teams-change)
+explains when its team label matters.
+
+To acknowledge, close, merge, split or link incidents, or to read and add private notes,
+use the [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc). You need
+operator rights on each incident. The browser has no controls for those actions.
+Only installation admins can manage people and teams or replay failed deliveries.
 
 ## How it works
 
