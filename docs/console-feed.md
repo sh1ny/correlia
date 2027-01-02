@@ -137,8 +137,9 @@ regularly, even if the stamp is the same.
 
 The console compares the stamps itself. It checks each list every ten seconds, also the one that
 is not on screen. When either list gets a different stamp, both start again at once. The console
-clears the Alerts filter, unapplied search text, selection, scroll position, held changes and
-expanded rows. It keeps the incident filters in the address, including any search you submitted.
+clears the Alerts filter and any search text or opening times you did not apply. It resets the
+selection, scroll position, held changes and expanded rows. It keeps the incident filters in the
+address, including any search and opening times you applied.
 The person stays signed in on the same page.
 
 The new lists load while the console asks `me.get` for the current role. If that call gets no
