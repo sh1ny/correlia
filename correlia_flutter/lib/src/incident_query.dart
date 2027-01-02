@@ -9,6 +9,13 @@ final defaultIncidentQuery = ConsoleIncidentQuery(
   sort: .severity,
 );
 
+/// The views that the console always offers, in the order of their menu.
+final builtInQueries = [
+  defaultIncidentQuery,
+  defaultIncidentQuery.copyWith(status: .open, team: 'mine', owner: 'free'),
+  defaultIncidentQuery.copyWith(status: .open, owner: 'me'),
+];
+
 /// Why a text cannot be searched.
 enum SearchFault {
   /// It has more characters than the server takes.
@@ -189,3 +196,21 @@ Uri incidentAddress(ConsoleIncidentQuery query) {
   };
   return Uri(path: '/incidents', queryParameters: terms.isEmpty ? null : terms);
 }
+
+/// What the saved address [description] asks for, or null if this console
+/// cannot read all of it.
+///
+/// Only [readIncidentLink] reads it, so a saved view never shows more than a
+/// link would. To open the view, go to the [incidentAddress] of the answer and
+/// never to the stored text.
+ConsoleIncidentQuery? readSavedView(String description) {
+  final address = Uri.tryParse(description);
+  // Nothing may stand around the path and the choices.
+  if (address == null || address.replace(query: '') != _emptyQuery) return null;
+  return switch (readIncidentLink(address)) {
+    (:final query, valid: true) => query,
+    _ => null,
+  };
+}
+
+final _emptyQuery = Uri.parse('/incidents?');

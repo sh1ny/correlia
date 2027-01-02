@@ -86,6 +86,8 @@ const _calls = {
     'choices',
     'members',
     'refresh',
+    'saveView',
+    'removeView',
   },
   ('', 'incidentOperator'): {
     'acknowledge',

@@ -160,8 +160,9 @@ double consoleTextWidth(BuildContext context, String text, TextStyle style) =>
       textScaler: MediaQuery.textScalerOf(context),
     );
 
-/// Says that something typed is not in use, and what the list still uses.
-typedef ConsolePending = ({String change, String applied});
+/// Says that something typed is not in use, what the list still uses and what
+/// a saved view would leave out.
+typedef ConsolePending = ({String change, String applied, String unsaved});
 
 /// Shows [text] after what is [pending]. Speech gives only [text].
 Text consolePendingText(
@@ -559,7 +560,7 @@ final class ConsoleStatusLine extends StatelessWidget {
     final message = Stack(
       fit: StackFit.passthrough,
       children: [
-        if (pending case (:final change, :final applied))
+        if (pending case (:final change, :final applied, unsaved: _))
           Positioned.fill(
             child: Semantics(
               container: true,

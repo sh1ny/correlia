@@ -519,18 +519,52 @@ async function keepsChoices(person) {
   assert.equal(await steps(), before + 1, 'one choice is one history step');
   await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
   // Each key press moves to the next stop that a person can see, in both directions.
-  const stops = ['Search incidents', 'Search', 'Opening time: any', 'Group: Not grouped', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', 'Team: Any team', 'Owner: Any owner', 'Rule: Any rule', 'Source: Any source', /^Incident \d+, Open/];
-  await person.field('Search incidents').click();
+  const stops = ['View: none of your views', 'Save as view', 'Search incidents', 'Search', 'Opening time: any', 'Group: Not grouped', 'Status: Open and ended', 'Severity: Error and above', 'Clear filters', 'Order: Most severe first', 'Team: Any team', 'Owner: Any owner', 'Rule: Any rule', 'Source: Any source', /^Incident \d+, Open/];
+  const reached = stop => stop === 'Search incidents' ? person.takesKeys(person.field(stop)) : focused(stop);
+  await choice(stops[0]).click();
+  await page.getByRole('menuitemradio', { name: 'All incidents', exact: true, checked: false }).waitFor();
+  await press('Escape');
+  await focused(stops[0]);
   for (const stop of stops.slice(1)) {
     await press('Tab');
-    await focused(stop);
+    await reached(stop);
   }
-  for (const stop of stops.slice(1, -1).reverse()) {
+  for (const stop of stops.slice(0, -1).reverse()) {
     await press('Shift+Tab');
-    await focused(stop);
+    await reached(stop);
   }
-  await press('Shift+Tab');
-  await person.takesKeys(person.field(stops[0]));
+
+  // The whole life of a view needs only the keyboard. Saving it changes no address.
+  const saved = await steps();
+  await press('Tab');
+  await press('Enter');
+  await person.takesKeys(person.field('View name'));
+  await page.keyboard.type('errors');
+  for (const key of ['Home', 'Delete', 'M', 'y', 'Space', 'e', 'Enter']) await press(key);
+  await focused('View: My errors');
+  assert.equal(page.url(), `${consoleUrl}/incidents?severity=error`);
+  assert.equal(await steps(), saved, 'a saved view is no history step');
+  await person.reload();
+  await choice('View: My errors').focus();
+  await press('Enter');
+  await page.getByRole('menuitemradio', { name: 'My errors', exact: true, checked: true }).waitFor();
+  await press('Home');
+  await press('Enter');
+  await at('/incidents');
+  await focused('View: All incidents');
+  await page.goBack();
+  await at('/incidents?severity=error');
+  await choice('View: My errors').focus();
+  await press('Enter');
+  await choice('Remove a view').focus();
+  await press('Enter');
+  await page.getByRole('menuitem', { name: 'My errors', exact: true }).focus();
+  await press('Enter');
+  await focused('Cancel');
+  await press('Tab');
+  await press('Enter');
+  await focused('View: none of your views');
+  console.log('  a view was saved, kept through a reload, opened and removed with the keyboard');
 
   await choice('Order: Most severe first').click();
   await page.getByRole('menuitemradio', { name: 'Newest first', exact: true }).click();

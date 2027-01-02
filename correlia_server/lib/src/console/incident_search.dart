@@ -88,7 +88,7 @@ final class IncidentSearch {
 
   /// Checks the [prefix] of a name lookup and never repeats a wrong one.
   static void checkPrefix(String prefix) =>
-      _checked('invalid_choices', prefix, (raw) => _plain(raw, max: 254));
+      _checked('invalid_choices', prefix, (raw) => plain(raw, max: 254));
 
   static T? _checked<T>(String code, String? raw, T Function(String) read) {
     try {
@@ -118,11 +118,12 @@ final class IncidentSearch {
       : throw const EventFieldError('name', 'invalid_format');
 
   static String _text(String raw) {
-    return _plain(raw.trim(), min: 1, max: 128);
+    return plain(raw.trim(), min: 1, max: 128);
   }
 
-  /// Returns [text] unchanged, or throws for its length or a control.
-  static String _plain(String text, {int min = 0, required int max}) {
+  /// Returns [text] unchanged, or throws an [EventValidationError] for its
+  /// length or a control.
+  static String plain(String text, {int min = 0, required int max}) {
     validateText(text, 'text', min: min, max: max);
     if (text.runes.any((r) => r < 0x20 || (r >= 0x7f && r < 0xa0))) {
       throw const EventFieldError('text', 'invalid_format');

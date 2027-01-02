@@ -345,6 +345,33 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
       'includeRelated': includeRelated,
     },
   );
+
+  /// Saves the incident list at the address [description] as [name] for the
+  /// caller, who may have ten.
+  ///
+  /// The address is kept as it is. It is never opened or checked here, so a
+  /// caller learns nothing about what it names.
+  _ida.Future<void> saveView(
+    String name,
+    String description,
+  ) => caller.callServerEndpoint<void>(
+    'incidentConsole',
+    'saveView',
+    {
+      'name': name,
+      'description': description,
+    },
+  );
+
+  /// Removes the caller's own saved view [id].
+  ///
+  /// An ID means something only together with the signed-in person. Anyone
+  /// else's ID, a wrong one and one that is already gone get the same success.
+  _ida.Future<void> removeView(String id) => caller.callServerEndpoint<void>(
+    'incidentConsole',
+    'removeView',
+    {'id': id},
+  );
 }
 
 /// Incident actions and private notes, for operators of every incident named.

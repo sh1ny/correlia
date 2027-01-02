@@ -807,6 +807,276 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Found in a past alert'**
   String get foundInPast;
+
+  /// Names the box of views, and the button before the saved ones are known
+  ///
+  /// In en, this message translates to:
+  /// **'Views'**
+  String get views;
+
+  /// No description provided for @viewChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get viewChoice;
+
+  /// No description provided for @viewNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No view'**
+  String get viewNone;
+
+  /// No description provided for @viewNoneSpoken.
+  ///
+  /// In en, this message translates to:
+  /// **'none of your views'**
+  String get viewNoneSpoken;
+
+  /// No description provided for @viewNoneOld.
+  ///
+  /// In en, this message translates to:
+  /// **'none'**
+  String get viewNoneOld;
+
+  /// No description provided for @viewsLoadingSpoken.
+  ///
+  /// In en, this message translates to:
+  /// **'loading'**
+  String get viewsLoadingSpoken;
+
+  /// No description provided for @viewAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All incidents'**
+  String get viewAll;
+
+  /// No description provided for @viewWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for my teams'**
+  String get viewWaiting;
+
+  /// No description provided for @viewWaitingNote.
+  ///
+  /// In en, this message translates to:
+  /// **'not acknowledged'**
+  String get viewWaitingNote;
+
+  /// Tells the view from the owner of the same name, which also finds ended incidents
+  ///
+  /// In en, this message translates to:
+  /// **'open only'**
+  String get viewMineNote;
+
+  /// No description provided for @viewTwin.
+  ///
+  /// In en, this message translates to:
+  /// **'Same choices as {name}'**
+  String viewTwin(String name);
+
+  /// No description provided for @viewUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'This version of the console cannot open it. You can still remove it.'**
+  String get viewUnreadable;
+
+  /// No description provided for @viewsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Change a filter to save a view of your own.'**
+  String get viewsHint;
+
+  /// No description provided for @viewsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'You can save and remove views when the connection is back.'**
+  String get viewsOffline;
+
+  /// No description provided for @viewsUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This server does not keep saved views.'**
+  String get viewsUnsupported;
+
+  /// No description provided for @viewsLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading your views.'**
+  String get viewsLoading;
+
+  /// No description provided for @viewsFull.
+  ///
+  /// In en, this message translates to:
+  /// **'You have ten saved views, the most possible. Remove one to save another.'**
+  String get viewsFull;
+
+  /// No description provided for @viewSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as view'**
+  String get viewSave;
+
+  /// No description provided for @viewSaveShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get viewSaveShort;
+
+  /// No description provided for @viewDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove a view'**
+  String get viewDrop;
+
+  /// No description provided for @viewDropWhich.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove which view?'**
+  String get viewDropWhich;
+
+  /// No description provided for @viewBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get viewBack;
+
+  /// No description provided for @viewName.
+  ///
+  /// In en, this message translates to:
+  /// **'View name'**
+  String get viewName;
+
+  /// No description provided for @viewKeeps.
+  ///
+  /// In en, this message translates to:
+  /// **'Only you see this view. It keeps the applied filters, order and grouping.'**
+  String get viewKeeps;
+
+  /// No description provided for @viewKeepsTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening times keep their dates.'**
+  String get viewKeepsTimes;
+
+  /// No description provided for @viewKeepsText.
+  ///
+  /// In en, this message translates to:
+  /// **'The search text is stored on the server.'**
+  String get viewKeepsText;
+
+  /// No description provided for @viewLeavesText.
+  ///
+  /// In en, this message translates to:
+  /// **'The new search is not applied, so it is not saved.'**
+  String get viewLeavesText;
+
+  /// No description provided for @viewLeavesTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'The new opening times are not applied, so they are not saved.'**
+  String get viewLeavesTimes;
+
+  /// No description provided for @viewLeavesBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'The new search and opening times are not applied, so they are not saved.'**
+  String get viewLeavesBoth;
+
+  /// No description provided for @viewAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} already keeps the same choices.'**
+  String viewAlready(String name);
+
+  /// No description provided for @viewSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Save view'**
+  String get viewSubmit;
+
+  /// No description provided for @viewSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get viewSaving;
+
+  /// No description provided for @viewCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get viewCancel;
+
+  /// No description provided for @viewNameless.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name.'**
+  String get viewNameless;
+
+  /// No description provided for @viewLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 64 characters. This name has {count}.'**
+  String viewLong(int count);
+
+  /// No description provided for @viewTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'There is already a view called \"{name}\".'**
+  String viewTaken(String name);
+
+  /// No description provided for @viewControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the control characters, for example a tab.'**
+  String get viewControl;
+
+  /// No description provided for @viewSaveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Correlia could not confirm that the view was saved. Look at your views before you try again.'**
+  String get viewSaveUnknown;
+
+  /// No description provided for @viewRemoveUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Correlia could not confirm that the view was removed. Look at your views before you try again.'**
+  String get viewRemoveUnknown;
+
+  /// No description provided for @viewSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'View {name} saved.'**
+  String viewSaved(String name);
+
+  /// No description provided for @viewRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'View {name} removed.'**
+  String viewRemoved(String name);
+
+  /// No description provided for @viewAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this view?'**
+  String get viewAsk;
+
+  /// No description provided for @viewAskNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The list and its filters stay as they are. You cannot undo this.'**
+  String get viewAskNote;
+
+  /// No description provided for @viewRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove view'**
+  String get viewRemove;
+
+  /// No description provided for @viewRemoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing'**
+  String get viewRemoving;
 }
 
 class _AppLocalizationsDelegate

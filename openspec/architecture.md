@@ -72,7 +72,7 @@ flowchart LR
 | Component | Responsibility | Owns (state) | Talks to via (contract) |
 |---|---|---|---|
 | Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input and return 202. Return 503 for shared pressure and Alertmanager rate limits; other source rate limits return 429. | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
-| Endpoints + streams (api) | Console and automation API; live change feed; people, roles and the first-admin claim | `person`, `team_member`, `first_admin_setup`; the Serverpod auth module owns its users, email accounts, codes and sessions (ADR 0046) | Serverpod protocol (generated client); DB |
+| Endpoints + streams (api) | Console and automation API; live change feed; people, roles and the first-admin claim | `person`, `team_member`, `incident_view`, `first_admin_setup`; the Serverpod auth module owns its users, email accounts, codes and sessions (ADR 0046) | Serverpod protocol (generated client); DB |
 | Pipeline stages (worker) | Raw → canonical events: decode, split, normalize, enrich, classify, route | stage cursors and claims | In-process plugin interfaces; DB |
 | Correlation engine (worker) and incident writer | Apply fenced alert changes, operator actions, incident membership, first-crossing work and delivery intents | `alerts`, `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`, `incident_notification_intents`, `activity` | DB: one transaction per raw batch or operator action (ADRs 0039, 0040, 0042) |
 | Outbox relays (worker) | Deliver routed events and notifications per output, with retry, backlog budget and dead letters | `outbox` delivery state, `delivery_attempts` | Output plugin interface; DB |
@@ -283,6 +283,9 @@ from the real folder. See [ADR 0056](../docs/adr/0056-systemd-install.md).
     `team_member` references the managed `person` table. The step also adds the nullable
     `incidents.team_id`, which a new incident takes from its opening rule and nothing changes later. Only
     an installation admin creates a team, with `teams.create` (ADRs 0055, 0059, 0060).
+  - `incident_view`: step 0031 creates it empty. Its key of person and view ID keeps each person's saved
+    views apart, and it references the managed `person` table. A person's row stays after their removal, so
+    the removal deletes the views itself.
   - `alerts.team_id` and `alerts_firing_id_idx`: step 0028 adds the exact key of a team and an index
     on the IDs of firing alerts for the alert list (ADR 0057). Step 0029 lets the alert state writer store
     the `team` label of a winning observation there. It requires publisher 7 and processor 3 (ADR 0059).

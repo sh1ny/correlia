@@ -49,6 +49,25 @@ and everyone who gets the link can read it. Do not search for secrets. A link wi
 `source` contains the internal ID of that person or source, not the name or address. The ID of a
 person tells when they were added to Correlia, to the millisecond.
 
+### Saved views
+
+The button beside the title "Incidents" opens the views. Three come with the console, and each
+person can save up to ten more. Only the person who saved a view can see or remove it. An
+administrator sees only their own.
+
+A view keeps the applied filters, order and grouping as an address, and the server stores it with
+its search text. Opening times keep their dates, so "since yesterday" does not move along. Text
+that is typed but not applied is not saved. To rename a view, save it again under the new name
+and remove the old one.
+
+A link never contains the name of a view or says who saved it. Copy the address to share the
+choices. Removing a view deletes its name and address from the database, but not from older
+backups or the browser history. Removing a person removes their views too.
+
+If the answer to a change does not arrive, the console says that it does not know the result and
+never tries again by itself. Look at the views first. A sign-in in the few milliseconds of a
+change to the same person's views can be refused. The code stays valid, so enter it again.
+
 To run it, start the server, then:
 
     mise exec -- flutter run -d web-server --web-hostname localhost --web-port 8083

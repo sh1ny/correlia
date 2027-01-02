@@ -620,4 +620,161 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get foundInPast => 'Found in a past alert';
+
+  @override
+  String get views => 'Views';
+
+  @override
+  String get viewChoice => 'View';
+
+  @override
+  String get viewNone => 'No view';
+
+  @override
+  String get viewNoneSpoken => 'none of your views';
+
+  @override
+  String get viewNoneOld => 'none';
+
+  @override
+  String get viewsLoadingSpoken => 'loading';
+
+  @override
+  String get viewAll => 'All incidents';
+
+  @override
+  String get viewWaiting => 'Waiting for my teams';
+
+  @override
+  String get viewWaitingNote => 'not acknowledged';
+
+  @override
+  String get viewMineNote => 'open only';
+
+  @override
+  String viewTwin(String name) {
+    return 'Same choices as $name';
+  }
+
+  @override
+  String get viewUnreadable =>
+      'This version of the console cannot open it. You can still remove it.';
+
+  @override
+  String get viewsHint => 'Change a filter to save a view of your own.';
+
+  @override
+  String get viewsOffline =>
+      'You can save and remove views when the connection is back.';
+
+  @override
+  String get viewsUnsupported => 'This server does not keep saved views.';
+
+  @override
+  String get viewsLoading => 'Loading your views.';
+
+  @override
+  String get viewsFull =>
+      'You have ten saved views, the most possible. Remove one to save another.';
+
+  @override
+  String get viewSave => 'Save as view';
+
+  @override
+  String get viewSaveShort => 'Save';
+
+  @override
+  String get viewDrop => 'Remove a view';
+
+  @override
+  String get viewDropWhich => 'Remove which view?';
+
+  @override
+  String get viewBack => 'Back';
+
+  @override
+  String get viewName => 'View name';
+
+  @override
+  String get viewKeeps =>
+      'Only you see this view. It keeps the applied filters, order and grouping.';
+
+  @override
+  String get viewKeepsTimes => 'Opening times keep their dates.';
+
+  @override
+  String get viewKeepsText => 'The search text is stored on the server.';
+
+  @override
+  String get viewLeavesText =>
+      'The new search is not applied, so it is not saved.';
+
+  @override
+  String get viewLeavesTimes =>
+      'The new opening times are not applied, so they are not saved.';
+
+  @override
+  String get viewLeavesBoth =>
+      'The new search and opening times are not applied, so they are not saved.';
+
+  @override
+  String viewAlready(String name) {
+    return '$name already keeps the same choices.';
+  }
+
+  @override
+  String get viewSubmit => 'Save view';
+
+  @override
+  String get viewSaving => 'Saving';
+
+  @override
+  String get viewCancel => 'Cancel';
+
+  @override
+  String get viewNameless => 'Enter a name.';
+
+  @override
+  String viewLong(int count) {
+    return 'Use at most 64 characters. This name has $count.';
+  }
+
+  @override
+  String viewTaken(String name) {
+    return 'There is already a view called \"$name\".';
+  }
+
+  @override
+  String get viewControl => 'Remove the control characters, for example a tab.';
+
+  @override
+  String get viewSaveUnknown =>
+      'Correlia could not confirm that the view was saved. Look at your views before you try again.';
+
+  @override
+  String get viewRemoveUnknown =>
+      'Correlia could not confirm that the view was removed. Look at your views before you try again.';
+
+  @override
+  String viewSaved(String name) {
+    return 'View $name saved.';
+  }
+
+  @override
+  String viewRemoved(String name) {
+    return 'View $name removed.';
+  }
+
+  @override
+  String get viewAsk => 'Remove this view?';
+
+  @override
+  String get viewAskNote =>
+      'The list and its filters stay as they are. You cannot undo this.';
+
+  @override
+  String get viewRemove => 'Remove view';
+
+  @override
+  String get viewRemoving => 'Removing';
 }

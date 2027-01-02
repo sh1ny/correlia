@@ -10,10 +10,13 @@ import 'package:flutter/services.dart';
 import '../l10n/app_localizations.dart';
 import 'console_foundation.dart';
 import 'console_glyph.dart';
+import 'incident_feed_controller.dart';
 import 'incident_fields.dart';
 import 'incident_name_lookup.dart';
 import 'incident_query.dart';
 import 'incident_time.dart';
+
+part 'incident_views.dart';
 
 /// The narrowest list, at normal text size, with every choice on one line.
 const _directWidth = 680.0;
@@ -238,6 +241,9 @@ final class IncidentControlsState extends State<IncidentControls> {
   void focus() =>
       (_folded && !_open ? _filters : _status.trigger).requestFocus();
 
+  /// Drops what nobody applied, as a view replaces all choices.
+  void reset() => setState(_reset);
+
   /// Empties the text and the times, also those that nobody applied.
   void drop() {
     _from.reset(null, widget.times);
@@ -403,6 +409,11 @@ final class IncidentControlsState extends State<IncidentControls> {
                 : text
                 ? words.pendingSearch
                 : words.pendingTimes,
+            unsaved: text && times
+                ? words.viewLeavesBoth
+                : text
+                ? words.viewLeavesText
+                : words.viewLeavesTimes,
             applied: switch ((quote, still)) {
               (final text?, final range?) => words.stillUsesBoth(text, range),
               (final text?, _) => words.stillUsesText(text),
@@ -579,28 +590,12 @@ final class IncidentControlsState extends State<IncidentControls> {
     final ordered = !ended && sort != .severity;
     final grouped = !ended && group != null;
     Widget quiet(String label, FocusNode? node, VoidCallback onPressed) =>
-        TextButton(
-          focusNode: node,
+        _Quiet(
+          label,
+          focus: node,
+          height: node == null ? entry : height,
+          padding: 9 * scale,
           onPressed: onPressed,
-          style:
-              TextButton.styleFrom(
-                minimumSize: Size(0, node == null ? entry : height),
-                padding: EdgeInsets.symmetric(horizontal: 9 * scale),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.standard,
-                overlayColor: Colors.transparent,
-                textStyle: consoleActionText(
-                  Theme.of(context).textTheme.bodyMedium!,
-                ),
-              ).copyWith(
-                side: consoleFocusRing(colors.link),
-                backgroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.hovered)
-                      ? colors.hover
-                      : null,
-                ),
-              ),
-          child: Text(label),
         );
     final clearButton = quiet(words.clearFilters, _clear, clear);
     final form = OpeningTimeForm(
@@ -1257,6 +1252,8 @@ final class _Option extends StatelessWidget {
     this.autofocus = false,
     this.end,
     this.named = false,
+    this.radio = true,
+    this.held,
   });
   final Widget text;
   final Widget? end;
@@ -1264,6 +1261,12 @@ final class _Option extends StatelessWidget {
 
   /// Whether [text] can be a long name, which needs room in a narrow window.
   final bool named;
+
+  /// Whether the line is one of several values and not an action.
+  final bool radio;
+
+  /// What speech says for a line that nobody can choose.
+  final String? held;
   final double height;
   final FocusNode? focus;
   final VoidCallback onPressed;
@@ -1279,76 +1282,90 @@ final class _Option extends StatelessWidget {
         focus?.hasFocus ?? states.contains(WidgetState.focused);
     return MergeSemantics(
       child: Semantics(
-        role: SemanticsRole.menuItemRadio,
-        inMutuallyExclusiveGroup: true,
-        checked: selected,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([focus]),
-          builder: (context, _) => MenuItemButton(
-            focusNode: focus,
-            autofocus: autofocus,
-            requestFocusOnHover: false,
-            onPressed: onPressed,
-            style: ButtonStyle(
-              minimumSize: WidgetStatePropertyAll(Size(0, height)),
-              padding: WidgetStatePropertyAll(
-                named
-                    ? EdgeInsets.fromLTRB(
-                        (tight ? 4 : 10) * scale,
-                        math.max(6, (height - 20 * scale) / 2),
-                        (tight ? 4 : 6) * scale,
-                        math.max(6, (height - 20 * scale) / 2),
-                      )
-                    : const EdgeInsets.symmetric(horizontal: 10, vertical: 6) *
-                          scale,
-              ),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-              ),
-              visualDensity: VisualDensity.standard,
-              foregroundColor: WidgetStatePropertyAll(colors.ink),
-              textStyle: WidgetStatePropertyAll(
-                Theme.of(context).textTheme.bodyMedium,
-              ),
-              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-              backgroundColor: WidgetStateProperty.resolveWith(
-                (states) =>
-                    focused(states) || states.contains(WidgetState.hovered)
-                    ? colors.hover
-                    : Colors.transparent,
-              ),
-              side: WidgetStateProperty.resolveWith(
-                (states) => consoleFocusRing(
-                  colors.link,
-                ).resolve({if (focused(states)) WidgetState.focused}),
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: named
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: mark,
-                  height: 16 * scale,
-                  margin: EdgeInsets.only(top: named ? 2 * scale : 0),
-                  child: selected
-                      ? FittedBox(
-                          child: ConsoleGlyph(
-                            ConsoleSymbol.cleared,
-                            color: colors.ink,
-                          ),
+        role: radio ? SemanticsRole.menuItemRadio : SemanticsRole.menuItem,
+        inMutuallyExclusiveGroup: radio ? true : null,
+        checked: radio ? selected : null,
+        child: _Held(
+          focus: focus,
+          label: held,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([focus]),
+            builder: (context, _) => MenuItemButton(
+              focusNode: focus,
+              autofocus: autofocus,
+              requestFocusOnHover: false,
+              overflowAxis: Axis.vertical,
+              onPressed: onPressed,
+              style: ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(Size(0, height)),
+                padding: WidgetStatePropertyAll(
+                  named
+                      ? EdgeInsets.fromLTRB(
+                          (tight ? 4 : 10) * scale,
+                          math.max(6, (height - 20 * scale) / 2),
+                          (tight ? 4 : 6) * scale,
+                          math.max(6, (height - 20 * scale) / 2),
                         )
-                      : null,
+                      : const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ) *
+                            scale,
                 ),
-                SizedBox(width: (tight ? 4 : 8) * scale),
-                Expanded(child: text),
-                if (end case final end?)
-                  Padding(
-                    padding: EdgeInsets.only(left: 16 * scale),
-                    child: end,
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
                   ),
-              ],
+                ),
+                visualDensity: VisualDensity.standard,
+                foregroundColor: WidgetStatePropertyAll(
+                  held == null ? colors.ink : colors.muted,
+                ),
+                textStyle: WidgetStatePropertyAll(
+                  Theme.of(context).textTheme.bodyMedium,
+                ),
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      focused(states) || states.contains(WidgetState.hovered)
+                      ? colors.hover
+                      : Colors.transparent,
+                ),
+                side: WidgetStateProperty.resolveWith(
+                  (states) => consoleFocusRing(
+                    colors.link,
+                  ).resolve({if (focused(states)) WidgetState.focused}),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: named
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  if (radio) ...[
+                    Container(
+                      width: mark,
+                      height: 16 * scale,
+                      margin: EdgeInsets.only(top: named ? 2 * scale : 0),
+                      child: selected
+                          ? FittedBox(
+                              child: ConsoleGlyph(
+                                ConsoleSymbol.cleared,
+                                color: colors.ink,
+                              ),
+                            )
+                          : null,
+                    ),
+                    SizedBox(width: (tight ? 4 : 8) * scale),
+                  ],
+                  Expanded(child: text),
+                  if (end case final end?)
+                    Padding(
+                      padding: EdgeInsets.only(left: 16 * scale),
+                      child: end,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1570,18 +1587,6 @@ final class _NamePickerState extends State<_NamePicker> {
       (_menu.folded || _lookup.status == .offline ? _choice : _field)
           .requestFocus();
 
-  void _go(FocusNode node) {
-    node.requestFocus();
-    for (final policy in [
-      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-    ]) {
-      unawaited(
-        Scrollable.ensureVisible(node.context!, alignmentPolicy: policy),
-      );
-    }
-  }
-
   void _retry() {
     _lookup.retry();
     _start();
@@ -1684,7 +1689,7 @@ final class _NamePickerState extends State<_NamePicker> {
         (false, _, _) => null,
       };
       if (next != null) {
-        _go(next);
+        _goTo(next);
       } else {
         _menu.menu.controller.close();
         _menu.menu.trigger.requestFocus();
@@ -1694,7 +1699,7 @@ final class _NamePickerState extends State<_NamePicker> {
     }
     if (inField) {
       if (key != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
-      _go(_match ?? _order.first);
+      _goTo(_match ?? _order.first);
       return KeyEventResult.handled;
     }
     final last = _order.length - 1;
@@ -1707,13 +1712,13 @@ final class _NamePickerState extends State<_NamePicker> {
     };
     if (to == null) return KeyEventResult.ignored;
     final next = to < 0 ? first : _order[to];
-    if (next != null) _go(next);
+    if (next != null) _goTo(next);
     return KeyEventResult.handled;
   }
 
   void _submitted() {
     final first = _text.text.isEmpty ? _order.first : _match;
-    first == null ? _field.requestFocus() : _go(first);
+    first == null ? _field.requestFocus() : _goTo(first);
   }
 
   @override
@@ -2021,6 +2026,19 @@ final class _NamePickerState extends State<_NamePicker> {
   }
 }
 
+/// Moves the focus to [node] and scrolls as little as shows all of it.
+void _goTo(FocusNode node) {
+  node.requestFocus();
+  for (final policy in [
+    ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+  ]) {
+    unawaited(
+      Scrollable.ensureVisible(node.context!, alignmentPolicy: policy),
+    );
+  }
+}
+
 /// Handles keys for [child] without a place of its own in the focus order.
 final class _Keys extends StatelessWidget {
   const _Keys({required this.onKey, required this.child});
@@ -2048,6 +2066,8 @@ final class _ChoiceButton extends StatelessWidget {
     this.spoken,
     this.after,
     this.cuts = false,
+    this.small = false,
+    this.quiet = false,
     required this.active,
     required this.open,
     required this.onPressed,
@@ -2065,6 +2085,12 @@ final class _ChoiceButton extends StatelessWidget {
 
   /// Whether a narrow button cuts [shown] and does not wrap it.
   final bool cuts;
+
+  /// Whether the button gives up space at its sides for [shown].
+  final bool small;
+
+  /// Whether [shown] says that there is no choice, in the weight of a text.
+  final bool quiet;
   final VoidCallback? onPressed;
 
   @override
@@ -2083,7 +2109,12 @@ final class _ChoiceButton extends StatelessWidget {
           open: open,
           height: height,
           padding:
-              EdgeInsets.only(left: tight ? 9 : 14, right: tight ? 7 : 11) *
+              (small
+                      ? const EdgeInsets.only(left: 7, right: 5)
+                      : EdgeInsets.only(
+                          left: tight ? 9 : 14,
+                          right: tight ? 7 : 11,
+                        )) *
                   scale +
               EdgeInsets.symmetric(vertical: folded ? 6 : 0),
         ),
@@ -2091,7 +2122,7 @@ final class _ChoiceButton extends StatelessWidget {
           child: Row(
             mainAxisSize: folded ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: 8 * scale,
+            spacing: (small ? 3 : 8) * scale,
             children: [
               Flexible(
                 child: Text.rich(
@@ -2108,7 +2139,9 @@ final class _ChoiceButton extends StatelessWidget {
                         ),
                     ],
                   ),
-                  style: _digits,
+                  style: quiet
+                      ? _digits.copyWith(fontWeight: FontWeight.w400)
+                      : _digits,
                   maxLines: cuts ? 1 : null,
                   overflow: cuts ? TextOverflow.ellipsis : null,
                 ),
@@ -2282,13 +2315,20 @@ final class _Submit extends StatelessWidget {
     this.label, {
     this.focus,
     required this.solid,
+    this.danger = false,
+    this.held = false,
     required this.height,
     required this.padding,
     required this.onPressed,
   });
   final String label;
   final FocusNode? focus;
-  final bool solid;
+
+  /// Whether the button stands out, and whether it does so as a warning.
+  final bool solid, danger;
+
+  /// Whether a press does nothing for now. The button keeps its focus.
+  final bool held;
   final double height, padding;
   final VoidCallback? onPressed;
 
@@ -2305,8 +2345,10 @@ final class _Submit extends StatelessWidget {
         ).copyWith(
           side: WidgetStateProperty.resolveWith(
             (states) => BorderSide(
-              color: solid
-                  ? colors.action
+              color: solid && !held
+                  ? danger
+                        ? colors.severity('critical')
+                        : colors.action
                   : states.contains(WidgetState.disabled)
                   ? colors.line
                   : colors.lineStrong,
@@ -2327,21 +2369,135 @@ final class _Submit extends StatelessWidget {
             child: child,
           ),
         );
-    return OutlinedButton(
+    final (fill, over, ink) = held
+        ? (colors.held, colors.held, colors.ink)
+        : danger
+        ? (
+            colors.criticalFill,
+            Color.lerp(colors.criticalFill, Colors.black, .1)!,
+            Colors.white,
+          )
+        : (colors.action, colors.actionHover, colors.actionInk);
+    return _Held(
+      focus: focus,
+      label: held ? label : null,
+      button: true,
+      child: OutlinedButton(
+        focusNode: focus,
+        // A background builder would otherwise cut the ring off.
+        clipBehavior: Clip.none,
+        onPressed: held ? () {} : onPressed,
+        style: solid
+            ? style.copyWith(
+                foregroundColor: WidgetStatePropertyAll(ink),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ? over : fill,
+                ),
+              )
+            : style,
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+/// Speaks [child] as the disabled [label], if there is one, and lets it keep the
+/// focus.
+final class _Held extends StatefulWidget {
+  const _Held({
+    required this.focus,
+    required this.label,
+    required this.child,
+    this.button = false,
+  });
+  final FocusNode? focus;
+  final String? label;
+  final bool button;
+  final Widget child;
+
+  @override
+  State<_Held> createState() => _HeldState();
+}
+
+final class _HeldState extends State<_Held> {
+  // Flutter never gives the focus of the browser to something disabled. So the
+  // focus arrives first, and the next frame says that it is disabled.
+  var _arrived = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focus?.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    widget.focus?.removeListener(_follow);
+    super.dispose();
+  }
+
+  void _follow() {
+    setState(() => _arrived = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _arrived = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final held = widget.label != null;
+    final focused = widget.focus?.hasFocus ?? false;
+    return Semantics(
+      label: widget.label,
+      button: held && widget.button ? true : null,
+      enabled: held ? focused && !_arrived : null,
+      focusable: held ? true : null,
+      focused: held ? focused : null,
+      excludeSemantics: held,
+      child: widget.child,
+    );
+  }
+}
+
+/// A button that reads like a link and stands beside a stronger one.
+final class _Quiet extends StatelessWidget {
+  const _Quiet(
+    this.label, {
+    required this.focus,
+    required this.height,
+    required this.padding,
+    required this.onPressed,
+  });
+  final String label;
+  final FocusNode? focus;
+  final double height, padding;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    return TextButton(
       focusNode: focus,
-      // A background builder would otherwise cut the ring off.
-      clipBehavior: Clip.none,
       onPressed: onPressed,
-      style: solid
-          ? style.copyWith(
-              foregroundColor: WidgetStatePropertyAll(colors.actionInk),
-              backgroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.hovered)
-                    ? colors.actionHover
-                    : colors.action,
-              ),
-            )
-          : style,
+      style:
+          TextButton.styleFrom(
+            minimumSize: Size(0, height),
+            padding: EdgeInsets.symmetric(horizontal: padding),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.standard,
+            overlayColor: Colors.transparent,
+            disabledForegroundColor: colors.muted,
+            textStyle: consoleActionText(
+              Theme.of(context).textTheme.bodyMedium!,
+            ),
+          ).copyWith(
+            side: consoleFocusRing(colors.link),
+            backgroundColor: WidgetStateProperty.resolveWith(
+              (states) =>
+                  states.contains(WidgetState.hovered) ? colors.hover : null,
+            ),
+          ),
       child: Text(label),
     );
   }
@@ -2354,8 +2510,13 @@ final class _Below extends StatefulWidget {
     required this.box,
     required this.child,
     this.shrinks = false,
+    this.gap = 4,
+    this.keyboard = 0,
     this.onOutside,
   });
+
+  /// The space above [box], and the height that it leaves free at the bottom.
+  final double gap, keyboard;
 
   /// The width of [box], or null while it is closed.
   final double? width;
@@ -2398,7 +2559,7 @@ final class _BelowState extends State<_Below> {
       final left = place.left + width > page.width - 7
           ? math.max(15.0, place.right + 1 - width)
           : place.left - 1;
-      final top = place.bottom + 3;
+      final top = place.bottom + widget.gap - 1;
       return clear(
         Stack(
           children: [
@@ -2412,7 +2573,10 @@ final class _BelowState extends State<_Below> {
                   constraints: BoxConstraints(
                     minWidth: widget.shrinks ? 0 : width,
                     maxWidth: width,
-                    maxHeight: math.max(120, page.height - top - 8),
+                    maxHeight: math.max(
+                      120,
+                      page.height - widget.keyboard - top - 8,
+                    ),
                   ),
                   child: Material(
                     color: colors.surface,

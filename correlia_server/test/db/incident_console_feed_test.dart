@@ -1561,6 +1561,144 @@ FROM generate_series(1,50) n;
         await shows(chosen, const []);
       });
 
+      Future<void> saveViews(
+        PersonRow person,
+        Map<String, String> views,
+      ) => session.db.unsafeExecute(
+        'INSERT INTO incident_view (person_id,name,description) '
+        'SELECT @person::uuid,key,value FROM jsonb_each_text(@views::jsonb)',
+        parameters: QueryParameters.named({
+          'person': person.id!.uuid,
+          'views': jsonEncode(views),
+        }),
+      );
+
+      test('PV11 Private projection', () async {
+        final admin = await addReader(session, role: .admin);
+        final other = await addReader(session);
+        await saveViews(viewer, {
+          'beta': '/incidents?q=beta',
+          'Alpha': '/incidents?q=alpha',
+          '\u00c4rger': '/incidents?q=aerger',
+          '\u00e4hnlich': 'not an address',
+          for (var n = 0; n < 6; n++) 'View $n': '/incidents?q=$n',
+        });
+        await saveViews(admin, {'beta': '/incidents?st=open'});
+        final sorted = [
+          'Alpha',
+          'beta',
+          for (var n = 0; n < 6; n++) 'View $n',
+          '\u00e4hnlich',
+          '\u00c4rger',
+        ];
+        List<String> shown(ConsoleIncidentSnapshot window) => [
+          for (final view in window.savedViews!) view.name,
+        ];
+
+        final start = await snapshot();
+        expect(start.rows, isEmpty);
+        for (final (by, names) in [
+          (viewer, sorted),
+          (admin, ['beta']),
+          (other, const <String>[]),
+        ]) {
+          expect(shown(await snapshot(by: by)), names);
+          expect(shown((await feed(start.cursor, by: by)).window), names);
+        }
+        final [mine] = (await snapshot(by: admin)).savedViews!;
+        expect(mine.description, '/incidents?st=open');
+        expect(Uuid.isValidUUID(fromString: mine.id), isTrue);
+
+        // A read that has begun keeps its set while another device edits it.
+        await read((r) async {
+          final before = await r.snapshot();
+          await session.db.unsafeExecute(
+            "DELETE FROM incident_view WHERE name='beta'",
+          );
+          final after = await r.feed(FeedCursor.parse(start.cursor), 100);
+          expect(shown(after.window), shown(before));
+        });
+        final after = await feed(start.cursor);
+        expect(shown(after.window), [...sorted]..remove('beta'));
+        expect(after.entries, isEmpty);
+        expect(after.window.accessStamp, start.accessStamp);
+        expect((await snapshot(by: admin)).savedViews, isEmpty);
+      });
+
+      test('PV12 Bounded projection', () async {
+        await put([
+          for (var id = 1; id < 4; id++)
+            {'id': id, 'rule': 'disk', 'changed': 0},
+        ]);
+        await place(1, 'alert');
+        await from(0, 'alert');
+        await waitForSetupActivity();
+        // Keeps the plans, and so the numbers of searches, the same.
+        await session.db.unsafeExecute('ANALYZE');
+        final cursor = (await snapshot()).cursor;
+        final queries = [
+          search(null, source: namedSource(0), group: .rule),
+          search('absent'),
+          search(null, rule: 'absent'),
+        ];
+
+        /// How often each table was searched, and the rest of the answer.
+        Future<(Map<String, int>, Object?)> answer(
+          ConsoleIncidentQuery query,
+          int views, {
+          required bool list,
+        }) => reader.run(session, (sql) async {
+          Future<Map<String, int>> searched() async => {
+            for (final row in await sql.query(
+              'SELECT relname::text,seq_scan+COALESCE(idx_scan,0) '
+              'FROM pg_stat_xact_user_tables',
+            ))
+              row[0] as String: row[1] as int,
+          };
+          final before = await searched();
+          final console = IncidentConsoleReader(sql, teamReader(viewer));
+          final page = list
+              ? null
+              : await console.feed(FeedCursor.parse(cursor), 100, query);
+          final window = page?.window ?? await console.snapshot(query);
+          expect(window.savedViews, hasLength(views));
+          final after = await searched();
+          return (
+            {
+              for (final MapEntry(:key, :value) in after.entries)
+                if (value - (before[key] ?? 0) case final count when count > 0)
+                  key: count,
+            },
+            jsonDecode(
+              jsonEncode([
+                window.copyWith(savedViews: null, cursor: '').toJson(),
+                page?.entries,
+                page?.updates,
+                page?.more,
+                page?.heldBack,
+              ]),
+            ),
+          );
+        });
+
+        Future<List<(Map<String, int>, Object?)>> answers(int views) async => [
+          for (final query in queries)
+            for (final list in [true, false])
+              await answer(query, views, list: list),
+        ];
+
+        final none = await answers(0);
+        expect(none.map((a) => a.$1['incident_view']), everyElement(1));
+        await saveViews(viewer, {
+          for (var n = 0; n < 10; n++) 'View $n': '/incidents?q=absent$n',
+        });
+        final ten = await answers(10);
+        for (final (index, (searched, rest)) in none.indexed) {
+          expect(ten[index].$1, searched);
+          expect(ten[index].$2, rest);
+        }
+      });
+
       test('NF6 Beyond the first fifty', () async {
         final admin = await addReader(session, role: .admin);
         final cases =

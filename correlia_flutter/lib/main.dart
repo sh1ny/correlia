@@ -1043,26 +1043,79 @@ final class _ShellState extends State<_Shell> {
   Widget _head(BuildContext context, double width, ConsolePhase? phase) {
     final colors = ConsoleColors.of(context);
     final edge = consoleMargin(width);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(edge, 14, edge, 10),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16,
-        runSpacing: 8,
-        children: [
-          Semantics(
-            headingLevel: 1,
-            child: Text(
-              widget.route.title,
-              key: const ValueKey('page-title'),
-              style: consoleTitleText(
-                Theme.of(context).textTheme.bodyMedium!,
+    final title = Semantics(
+      headingLevel: 1,
+      child: Text(
+        widget.route.title,
+        key: const ValueKey('page-title'),
+        style: consoleTitleText(Theme.of(context).textTheme.bodyMedium!),
+      ),
+    );
+    final connection = phase == null
+        ? null
+        : _Connection(phase, color: colors.ink);
+    final feed = widget.lists?.incidents;
+    final query = widget.incidents.query;
+    if (feed == null ||
+        query == null ||
+        widget.route != _ConsoleRoute.incidents) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(edge, 14, edge, 10),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          runSpacing: 8,
+          children: [title, ?connection],
+        ),
+      );
+    }
+    final views = IncidentViews(
+      // Another person or other rights start without anything of the last.
+      key: GlobalObjectKey(feed),
+      width: width,
+      keyboard: MediaQuery.viewInsetsOf(this.context).bottom,
+      controller: feed,
+      query: query,
+      visit: widget.incidents,
+      pending: _pending,
+      onChoose: (query) {
+        _controls.currentState?.reset();
+        widget.onChoose(query);
+      },
+    );
+    final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        // The line stays 52 px high, whatever the height of the button.
+        padding: EdgeInsets.symmetric(
+          horizontal: edge,
+          vertical: scale == 1 && width >= 700 ? 10 : 4,
+        ),
+        child: width <= 300
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, views],
+              )
+            : Row(
+                spacing: width < 360
+                    ? 8
+                    : width < 700
+                    ? 12
+                    : 16,
+                children: [
+                  title,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      heightFactor: 1,
+                      child: views,
+                    ),
+                  ),
+                  ?connection,
+                ],
               ),
-            ),
-          ),
-          if (phase != null) _Connection(phase, color: colors.ink),
-        ],
       ),
     );
   }

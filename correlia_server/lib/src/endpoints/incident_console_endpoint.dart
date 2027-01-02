@@ -4,6 +4,7 @@ import '../console/incident_console_reader.dart';
 import '../console/incident_member_reader.dart';
 import '../console/incident_read_budget.dart';
 import '../console/incident_search.dart';
+import '../console/saved_views.dart';
 import '../feed/feed_cursor.dart';
 import '../generated/protocol.dart';
 import '../people/people.dart';
@@ -120,5 +121,28 @@ class IncidentConsoleEndpoint extends Endpoint {
         reader,
       ).refresh(id, ids, includeRelated: includeRelated),
     );
+  }
+
+  /// Saves the incident list at the address [description] as [name] for the
+  /// caller, who may have ten.
+  ///
+  /// The address is kept as it is. It is never opened or checked here, so a
+  /// caller learns nothing about what it names.
+  Future<void> saveView(
+    Session session,
+    String name,
+    String description,
+  ) async {
+    await People.admit(session);
+    await SavedViews.save(session, name, description);
+  }
+
+  /// Removes the caller's own saved view [id].
+  ///
+  /// An ID means something only together with the signed-in person. Anyone
+  /// else's ID, a wrong one and one that is already gone get the same success.
+  Future<void> removeView(Session session, String id) async {
+    await People.admit(session);
+    await SavedViews.remove(session, id);
   }
 }

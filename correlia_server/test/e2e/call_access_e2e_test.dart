@@ -56,6 +56,8 @@ List<_Call> _protected(int incident) => [
       'includeRelated': true,
     },
   ),
+  (.viewer, 'incidentConsole/saveView', {'name': 'bad\n', 'description': ''}),
+  (.viewer, 'incidentConsole/removeView', {'id': 'bad-id'}),
   for (final (serial, action) in [
     'close',
     'merge',
@@ -181,11 +183,15 @@ Future<List<String>> _effects(Connection pg) async => [
     'person',
     'team',
     'team_member',
+    'incident_view',
   ])
     '${await pg.execute('SELECT t::text FROM $table t ORDER BY 1')}',
 ];
 
 const _denied = 'operator_access_denied';
+
+/// A view that everybody may save.
+const _view = {'name': 'Disks', 'description': '/incidents?q=disk'};
 const _wakeUps = 'alertConsole.wakeUps (stream)';
 const _signOut = 'serverpod_auth_core.status.signOutDevice';
 
@@ -442,6 +448,20 @@ final class _Caller {
     final cut = call.lastIndexOf('.');
     final path = '${call.substring(0, cut)}/${call.substring(cut + 1)}';
     return _send(_child, (.viewer, path, input), who.$2?.token);
+  }
+
+  /// The names of the saved views that [who] reads.
+  Future<Set<Object?>> views((_Persona, TestPerson?) who) async {
+    while (true) {
+      final reply = await send(who, 'incidentConsole.snapshot');
+      // Only a slow machine uses up the time limit of so small a read.
+      if (_answer(reply) == 'console_read_failed') continue;
+      final body = jsonDecode(reply.body) as Map<String, Object?>;
+      return {
+        for (final view in body['savedViews']! as List<Object?>)
+          (view! as Map)['name'],
+      };
+    }
   }
 
   /// Opens the live view as [who].
@@ -911,6 +931,9 @@ void main() {
       // Then everything that is allowed, on work of its own.
       final work = _Work(pg);
       for (final who in everyone.skip(1)) {
+        await caller.send(who, 'incidentConsole.saveView', _view);
+        expect(await caller.views(who), {'Disks'}, reason: who.$1.name);
+        await caller.send(who, 'incidentConsole.removeView', {'id': 'bad-id'});
         for (final group in _groups) {
           if (who.$1.work[group] != 'ok') continue;
           for (final (_, path, input) in await work.calls(
@@ -974,7 +997,7 @@ void main() {
 
       final open = callsWhere((rule) => rule == .open);
       final protected = callsWhere((rule) => rule != .open);
-      expect(protected, hasLength(33));
+      expect(protected, hasLength(35));
       expect(
         {
           for (final (_, path, _) in _protected(0)) path.replaceAll('/', '.'),
@@ -1901,6 +1924,61 @@ void main() {
         );
       }
       expect((await client.me.get()).role, PersonRole.admin);
+    }),
+  );
+
+  test(
+    'PV1 Private even from admins',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final people = <String, EndpointIncidentConsole>{
+        for (final (name, role) in [
+          ('ann', PersonRole.viewer),
+          ('bob', PersonRole.viewer),
+          ('chief', PersonRole.admin),
+        ])
+          name: p
+              .client(child, (await p.join(child, name, role)).token)
+              .incidentConsole,
+      };
+      Future<List<ConsoleSavedView>> views(String name) async {
+        while (true) {
+          try {
+            return (await people[name]!.snapshot()).savedViews!;
+          } on IncidentConsoleException catch (error) {
+            // Only a slow machine uses up the time limit of so small a read.
+            if (error.code != 'console_read_failed') rethrow;
+          }
+        }
+      }
+
+      for (final name in people.keys) {
+        await people[name]!.saveView('Disks', '/incidents?q=$name');
+      }
+      final stored = await _effects(pg);
+      final [foreign] = await views('bob');
+      for (final name in ['ann', 'chief']) {
+        for (final id in [foreign.id, _unknown, 'bad-id', '', 'a\u0000b']) {
+          await people[name]!.removeView(id);
+        }
+      }
+      expect(await _effects(pg), stored);
+      for (final name in people.keys) {
+        final [view] = await views(name);
+        expect((view.name, view.description), ('Disks', '/incidents?q=$name'));
+      }
+
+      // A full account changes the answer for nobody else.
+      for (var n = 1; n < 10; n++) {
+        await people['bob']!.saveView('View $n', '/incidents');
+      }
+      await people['bob']!.removeView(foreign.id);
+      expect(await views('bob'), hasLength(9));
+      for (final name in ['ann', 'chief']) {
+        await people[name]!.saveView('View 1', '/incidents');
+        expect(await views(name), hasLength(2));
+      }
     }),
   );
 
