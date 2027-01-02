@@ -434,6 +434,12 @@ different input, where it gave `idempotency_conflict`.
 
 ### Upgrade for team reads
 
+When upgrading from 0.1.0 to 0.2.0, plan **one offline upgrade** for steps 0028 through
+0031. Read the sections below on [team assignment](#upgrade-for-team-assignment),
+[source names](#upgrade-for-source-names) and [saved views](#upgrade-for-saved-incident-views)
+before stopping the old version. Wait for the first upgraded process to finish step 0031
+and become ready before starting the others. Reload every open console.
+
 Stop all Correlia processes before upgrading and let one finish building the firing-alert
 index before starting the others. Take a PostgreSQL backup first.
 

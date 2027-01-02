@@ -34,7 +34,7 @@ Do not set `COMPOSE_PROJECT_NAME`, do not pass `-p` to Compose and do not copy a
 
 4. [Become the first admin](#sign-in).
 
-If this server is too small for the build, build the same version on another computer of yours with the same CPU type. Save the image there with `docker save -o correlia.tar correlia:0.1.0`, copy the file privately and run `docker load -i correlia.tar` here. The image must have the version of this folder, and you must not pass it on to anyone else.
+If this server is too small for the build, build the same version on another computer of yours with the same CPU type. From its `tool/evaluation/bundle` folder, run `docker save -o correlia.tar "correlia:$(cat ../../../VERSION)"`. Copy the file privately and run `docker load -i correlia.tar` here. The image must have the version of this folder, and you must not pass it on to anyone else.
 
 If Docker reports that a port is in use, find out what uses it. Correlia has no other ports to fall back to.
 
@@ -170,7 +170,7 @@ To go back to this server only:
 
 ## Sign in
 
-Everyone signs in before they can read Alerts or Incidents. Working on incidents needs an operator or admin. Listing and replaying failed deliveries needs an admin.
+Everyone signs in before they can read Alerts or Incidents. [Team roles](../../../docs/sign-in.md#who-may-do-what) decide who can read and work on a team's incidents. Installation admins can work on all incidents. Only they can list and replay failed deliveries.
 
 To become the first admin, take the setup token from the log. Each start prints a new one until someone has used it:
 
@@ -178,7 +178,7 @@ To become the first admin, take the setup token from the log. Each start prints 
 docker compose logs correlia | grep 'First admin setup token' | tail -n 1
 ```
 
-Open `http://127.0.0.1:18082/first-admin` on this server, paste the token and enter your address. Read the code from your mail and enter it. The console then opens Incidents and shows your address with the role "admin". Health checks do not test sign-in, so this is the proof that it works.
+Open `http://127.0.0.1:18082/first-admin` on this server, paste the token and enter your address. Read the code from your mail and enter it. The console then opens Incidents. Look for your address and the role "Admin" at the bottom of the navigation. On a small screen, open the menu at the top left. Health checks do not test sign-in, so this is the proof that it works.
 
 Later you sign in at `http://127.0.0.1:18082/sign-in` with the same address and a new code. Use exactly `127.0.0.1`. Sign-in does not work at `localhost`.
 
@@ -308,6 +308,9 @@ Restore into empty places only, with the image from the backup. Never start an o
 5. Sign in and check an incident you know before you resume the senders.
 
 ## Update
+
+Read the release notes first. For 0.2.0, [allow time for the firing-alert index](../../../docs/ingest-pipeline.md#upgrade-for-team-reads).
+Let workers finish pending work after you pause the senders. Reload open consoles after the upgrade.
 
 If you installed before the choice was saved in `.env`, [save it there](#choose-your-setup-once) first. Otherwise the commands below start Correlia without your mail file, and nobody can sign in.
 

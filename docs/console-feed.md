@@ -136,10 +136,11 @@ already carry, or when an incident reaches its threshold. Take a new Alerts snap
 regularly, even if the stamp is the same.
 
 The console compares the stamps itself. It checks each list every ten seconds, also the one that
-is not on screen. When either list gets a different stamp, both start again at once. The search, the
-selection, the scroll position, held changes and every open incident are gone, also incidents the
-person may still read. This also happens in an installation without teams when an admin changes
-someone's role. The person stays signed in on the same page.
+is not on screen. When either list gets a different stamp, both start again at once. The console
+clears the Alerts filter and any search text or opening times you did not apply. It resets the
+selection, scroll position, held changes and expanded rows. It keeps the incident filters in the
+address, including any search and opening times you applied.
+The person stays signed in on the same page.
 
 The new lists load while the console asks `me.get` for the current role. If that call gets no
 answer, the lists keep working and the navigation shows the last confirmed role until the next successful check. If
@@ -159,8 +160,8 @@ leaves out the stamp, and tries again.
 
 ## Source names and IDs
 
-A source with a `name` in the active configuration shows that name. "Name a source" in
-`docs/ingest-pipeline.md` explains how to set it. A source without a name, or one that is
+A source with a [`name` in the active configuration](ingest-pipeline.md#name-a-source)
+shows that name. A source without a name, or one that is
 no longer in the configuration, shows its ID as described below.
 
 - When a list is wider than 1,000 px, the Source column shows the name alone. Point at it to
@@ -233,7 +234,7 @@ Above the list you choose which incidents it shows and in which order. A list na
 | Order | **Most severe first**, **Newest first**, **Last change first** |
 | Group | **Not grouped**, **By team**, **By rule**, **By owner** |
 
-- A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
+- The choices in the table apply at once. The server searches every incident you may read. **Clear filters** resets
   every other choice, the search and the opening time and keeps the order and the group.
 - Team, Owner, Rule and Source show at most 50 names. Type the start of a name to find the others. For a team you
   can also type the key, and for a source the ID. Your text changes the list only when you select a name.
@@ -264,16 +265,60 @@ status line and the last line say how many are missing. Without filters the list
 below their threshold, which have no rows. Counts and visible values keep updating while the console
 holds changes to the row order. Select **Show changes** when it appears to apply the new order.
 
-![Expanded open incident in Correlia 0.1.0, showing its grouping and two fictional firing alerts](screenshots/incident-open.png)
+![An expanded incident showing why its alerts belong together](screenshots/incident-open.png)
 
-Incident reads use the same session and local checks as Alerts. In 0.1.0,
-every signed-in role can read both lists and receive live updates without team
-filtering. See [access in 0.1.0](sign-in.md#access-in-010).
+[Team access](#what-teams-change) applies to both lists and their live updates.
+To acknowledge, close, merge, split or link incidents, or to read and add private notes,
+use the [incident operator RPC](ingest-pipeline.md#incident-operator-rpc). The browser
+has no controls for those actions.
 
-The 0.1.0 browser does not acknowledge, close, merge, split or link incidents,
-and does not show private notes. Use the separate
-[incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
-operations.
+### Search by text and opening time
+
+Type up to 128 characters and press Enter or **Search**. Correlia looks for that text in the
+incident number, opening rule, shared values such as a host, owner and current summaries of
+current and past member alerts. If only a summary matches, the row says **Found in a current
+alert** or **Found in a past alert**. To find a source by name, use **Source** instead.
+
+Select **Any opening time**. Enter **From**, **Before** or both, then select **Apply**.
+Use your computer's local time. `14:05` means today, and `2026-12-30 14:05` names a day.
+If the clock went back and the time occurred twice, choose which one you mean.
+The range includes **From** but excludes **Before**. Only the original opening counts,
+not a later reopening or the time the incident reached its threshold.
+
+Until you submit the text or apply the times, the list still uses the previous values.
+Never search for secrets. The [address and browser history](sign-in.md#sign-out) keep the
+search text even after sign-out.
+
+### Choose or save a view
+
+Select the button beside **Incidents**. The menu lists views without counts.
+
+- **All incidents** restores the default filters, order and grouping.
+- **Waiting for my teams** shows unacknowledged open incidents in teams you belong to.
+  Even an admin must be a member for a team to count here.
+- **Acknowledged by me** shows open incidents you own. The owner filter with the same
+  name can also find ended incidents.
+
+To make a view, choose **Open only**, **Error and above** and **By rule**. If no view
+matches, the button says **No view**. Select **Save as view** (**Save** in a narrow space),
+enter a name and select **Save view**. Only applied choices count. Opening times stay fixed
+to their dates. The view follows your account across browsers.
+
+![A saved view of open incidents grouped by rule](screenshots/incidents-grouped.png)
+
+You can keep ten [personal views](sign-in.md#saved-incident-views). To share the choices,
+send the address. It contains neither the view name nor its ID. **My teams** and
+**Acknowledged by me** refer to the person who opens it.
+
+![The view menu with Urgent by rule selected and no counts beside the names](screenshots/incident-views.png)
+
+To rename a personal view, open it, reopen the menu and choose **Save as view**.
+Save a copy under the new name. Then choose **Remove a view**, select the old name
+and confirm with **Remove view**. Removal leaves the filters in place.
+
+If you already have ten views, the menu hides **Save as view**. Copy the address
+before you remove the old view. Check the filters and save them under the new name.
+You cannot undo removal.
 
 ### Incident read API
 

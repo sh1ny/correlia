@@ -21,6 +21,11 @@ If the environment is missing, GitHub creates one without protection. The workfl
 
 In a pull request, set the version in `VERSION`, write `changes/<version>.md` and set the same tag in `tool/evaluation/bundle/compose.yaml`. CI fails if they do not match. A new plugin version needs its own [steps](../tool/packaging/README.md#the-plugin-tree).
 
+Update the [README](../README.md) release link, download and verification commands,
+archive name and unpacked folder in the same pull request. Check the console instructions,
+screenshots and [offline walkthrough](project-preview.html) against the candidate.
+Keep historical release links and examples of the old folder in upgrade instructions.
+
 After the merge, check that GitHub's own archives of that commit leave out the excluded folders. Both commands must print nothing:
 
 ```bash
